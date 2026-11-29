@@ -10,8 +10,8 @@ authors:
 repository-code: "https://github.com/Antonio-Prado/zautte"
 doi: 10.5281/zenodo.23452491
 license: MIT
-version: 0.60.0
-date-released: "2026-11-28"
+version: 0.61.0
+date-released: "2026-11-29"
 keywords:
   - chatbot
   - RAG
