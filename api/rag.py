@@ -642,6 +642,49 @@ def _linked_sources(query: str) -> tuple[str, list[str]]:
     return (asked if re.search(r"[a-zà-ü]{2,}", asked, re.IGNORECASE) else ""), sources
 
 
+# «Dammi il testo completo della delibera n. 121 del 2026», «di cosa parla la determina n. 1200?»: the
+# act named by number is given from its beginning, not by its first passage only. That passage names
+# the act and lists its attachments; with it alone the model answered that it had only the
+# certificate of publication of a resolution whose minutes are 357 passages long (29/11/2026).
+_ACT_TEXT_RE = re.compile(
+    r"\btest[oi]\b|\bintegrale\b|\bper intero\b|\briassun|\bsintesi\b|\bdi cosa (?:parla|tratta)"
+    r"|\bcosa (?:dice|prevede|stabilisce|dispone|decide)\b|\bcontenut[oi]\b"
+    r"|\b(?:full|whole) text\b|\bsummar|\bwhat (?:does|do) .{0,40}\b(?:say|provide|decide)\b",
+    re.IGNORECASE)
+_ACT_TEXT_NOTE = "(Testo dell'atto chiesto nella domanda{partial}.)\n"
+_ACT_TEXT_PARTIAL = (": è lungo, qui c'è solo la parte iniziale, «[…]» segna ciò che manca; il testo intero, "
+                     "con gli allegati, è nella pagina dell'atto")
+
+
+def _with_act_texts(known: list[dict], acts: list[dict], query_vec: list[float] | None) -> list[dict]:
+    """The acts named by number, from their beginning in their order (within LINKED_DOCUMENT_CHARS,
+    at most LINKED_DOCUMENTS of them) in place of their first passage. Only the transparency cards
+    (the act with its attachments) when there are any: the line of the register of the acts job is
+    one passage, already there, and would take half of the characters. Of a long act, also the
+    passage closest to the question when the beginning does not have it («cosa dice la delibera
+    n. 121 sulla FISI?»: the minutes of point 4 are on page 27), as document_passages gives it to a
+    first passage."""
+    sources = list(dict.fromkeys(c["source"] for c in acts if c.get("source")))
+    sources = [s for s in sources if not _ACT_SOURCE_RE.search(s)] or sources
+    docs = whole_documents(sources[:LINKED_DOCUMENTS], None, LINKED_DOCUMENT_CHARS)
+    if not docs:
+        return known
+    cut = [d["source"] for d in docs if d["partial"]]
+    for d in docs:
+        d["text"] = _ACT_TEXT_NOTE.format(partial=_ACT_TEXT_PARTIAL if d.pop("partial") else "") + d["text"]
+        d["known"] = True
+    if cut and query_vec is not None and DOCUMENT_PASSAGES > 0:
+        firsts = [a for a in acts if a.get("source") in cut]
+        texts = " ".join(d["text"] for d in docs)
+        docs += [p for p in document_passages(firsts, query_vec, limit=DOCUMENT_PASSAGES)
+                 if p["text"].strip()[-200:] not in texts]   # the end: the beginning has the title lines
+    log.info(f"Act texts: {len(docs)} from {', '.join(d['source'][-60:] for d in docs)}")
+    given = {d["source"] for d in docs}
+    at = next((i for i, k in enumerate(known) if k.get("source") in given), len(known))
+    rest = [k for k in known if k.get("source") not in given]
+    return rest[:at] + docs + rest[at:]
+
+
 def _dedup_chunks(chunks: list[dict]) -> list[dict]:
     """Removes chunks with identical text, keeping the first (highest score)."""
     seen_texts: set[str] = set()
@@ -667,13 +710,16 @@ def retrieve_context(query: str, top_k: int = RETRIEVAL_TOP_K) -> list[dict]:
     # the search is made with the words of the question, without the links of the documents it names
     asked, linked = _linked_sources(query)
     query = asked or query
-    known = _inject_known_facts(query) + _acts_by_number(query) + _grants_by_beneficiary(query)
+    acts = _acts_by_number(query)
+    known = _inject_known_facts(query) + acts + _grants_by_beneficiary(query)
 
     expanded_query = expand_query(query)
     query_vec = embed_query(expanded_query)
 
     # Detect embedding failure (zero vector) — use pure BM25
     vec_is_zero = all(v == 0.0 for v in query_vec[:10])
+    if acts and not linked and _ACT_TEXT_RE.search(query):
+        known = _with_act_texts(known, acts, None if vec_is_zero else query_vec)
     if linked:
         docs = whole_documents(linked, query_vec if asked and not vec_is_zero else None, LINKED_DOCUMENT_CHARS)
         for d in docs:

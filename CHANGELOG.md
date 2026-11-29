@@ -9,6 +9,26 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-11-29
+
+### Added
+- The text of an act asked for by number («dammi il testo completo della delibera n. 121 del 2026», «di
+  cosa parla la determina n. 1200 del 2025?») is given from its beginning, in its order, within
+  `LINKED_DOCUMENT_CHARS`, in place of its first passage (`_with_act_texts()` in `api/rag.py`). That
+  passage names the act and lists its attachments: with it alone, asked for the text of a resolution that
+  approves the minutes of a council session (357 passages), the model answered that it had only the
+  certificate of publication. A cut text carries a note that says so and that the whole text is on the
+  page of the act; of a cut act, the passage closest to the question is added when the beginning does
+  not have it, as for a first passage chosen by the search.
+
+### Changed
+- The prompt rule on answers the user calls wrong now also covers «sei certo?», «ne sei sicuro?»: a
+  question asking for confirmation does not say there is a mistake, so the answer confirms with the source
+  what the context supports and corrects only what it contradicts, without «devo correggere» or apologies.
+  Asked «sei proprio certo che si parli di scioperi?», the model retracted a mostly right answer and
+  apologised for it. A new rule: of a long document the context often gives some parts only, and what
+  they do not mention is not therefore absent from the document.
+
 ## [0.60.0] - 2026-11-28
 
 ### Added
