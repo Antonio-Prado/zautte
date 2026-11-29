@@ -741,9 +741,15 @@ def retrieve_context(query: str, top_k: int = RETRIEVAL_TOP_K) -> list[dict]:
         chunks = [c for c in chunks if c["score"] >= MIN_SIMILARITY]
     chunks = rerank(chunks, query)
 
-    # Prepend the known facts, avoiding duplicates by source
+    # Prepend the known facts, avoiding duplicates by source. Of an act named by number the search
+    # keeps the passages the act does not already give: its first passage, or its beginning, is not
+    # the part the question is about («sei certo che la delibera n. 121 parli di scioperi?»: the
+    # mobilisation is in the minutes on page 27, which the search found and this filter dropped).
     known_sources = {k["source"] for k in known}
-    chunks = [c for c in chunks if c.get("source") not in known_sources]
+    act_sources = {a["source"] for a in acts if a.get("source")}
+    given = " ".join(k["text"] for k in known if k.get("source") in act_sources)
+    chunks = [c for c in chunks if c.get("source") not in known_sources
+              or (c["source"] in act_sources and c.get("text", "").strip()[-200:] not in given)]
     chosen = _with_followups(_with_act_cards((known + chunks)[:top_k], query))
     if ATTACHMENT_PASSAGES > 0 and not vec_is_zero:
         # the PDFs linked by the chosen pages (a regulation, a fee table): their passage closest to

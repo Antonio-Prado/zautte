@@ -92,3 +92,11 @@ def test_of_a_long_act_also_the_passage_closest_to_the_question(store, monkeypat
     monkeypatch.setattr(rag, "LINKED_DOCUMENT_CHARS", 40000)
     chunks = rag.retrieve_context("Cosa dice la delibera n. 121 del 2026 sulla lettera FISI?")
     assert [c["source"] for c in chunks].count(CARD) == 1
+
+
+def test_the_search_keeps_the_passages_of_an_act_named_by_number_it_does_not_give(store, monkeypatch):
+    found = [{**META[2], "score": 0.7}, {**META[0], "score": 0.6}]
+    monkeypatch.setattr(rag, "hybrid_search", lambda vec, text, **kw: [dict(c) for c in found])
+    chunks = rag.retrieve_context("Sei certo che la delibera n. 121 del 2026 parli di scioperi?")
+    texts = [c["text"] for c in chunks if c["source"] == CARD]
+    assert texts == [META[0]["text"], META[2]["text"]]   # the first passage once, the minutes from the search

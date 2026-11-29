@@ -9,6 +9,14 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.61.1] - 2026-11-29
+
+### Fixed
+- Of an act named by number, the search keeps the passages the act does not already give. All the search
+  results of the same document were dropped in favour of its first passage (or, since 0.61.0, its
+  beginning): asked «sei certo che la delibera n. 121 parli di scioperi?», the passage of the minutes with
+  the mobilisation, found by the search, never reached the model, which said it could not confirm it.
+
 ## [0.61.0] - 2026-11-29
 
 ### Added
