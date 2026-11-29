@@ -55,7 +55,7 @@ def store(monkeypatch):
 def test_the_text_of_an_act_asked_for_is_given_from_its_beginning(store, query):
     chunks = rag.retrieve_context(query)
     card = next(c for c in chunks if c["source"] == CARD)
-    assert card in chunks[:2]                     # with the line of the register, where the act was
+    assert chunks[0] is card                      # first, before the known facts
     assert card["known"] is True
     assert card["text"].startswith("(Testo dell'atto chiesto nella domanda.)\n" + TITLE)
     for words in ("Allegati: DELIBERA_N_121.pdf", "ORIGINALE DI Deliberazione", "lettera FISI", "Certificato di pubblicazione"):
@@ -100,3 +100,16 @@ def test_the_search_keeps_the_passages_of_an_act_named_by_number_it_does_not_giv
     chunks = rag.retrieve_context("Sei certo che la delibera n. 121 del 2026 parli di scioperi?")
     texts = [c["text"] for c in chunks if c["source"] == CARD]
     assert texts == [META[0]["text"], META[2]["text"]]   # the first passage once, the minutes from the search
+
+
+def test_known_facts_filling_the_places_do_not_cut_the_act_off(store, monkeypatch):
+    facts = [{"text": f"Fatto {i}", "source": f"https://example.org/fatto-{i}", "title": f"Fatto {i}",
+              "score": 1.0, "admin": True} for i in range(7)]
+    monkeypatch.setattr(rag, "_inject_known_facts", lambda q: [dict(f) for f in facts])
+    monkeypatch.setattr(rag, "hybrid_search", lambda vec, text, **kw: [{**META[2], "score": 0.7}])
+    # the text asked for: first, before the facts
+    chunks = rag.retrieve_context("Dammi il testo completo della delibera di Consiglio n. 121 del 2026", top_k=7)
+    assert chunks[0]["source"] == CARD and chunks[0]["text"].startswith("(Testo dell'atto")
+    # only named: the passage the search found in it comes after the places, not cut
+    chunks = rag.retrieve_context("Sei certo che la delibera n. 121 del 2026 parli di scioperi?", top_k=7)
+    assert META[2]["text"] in [c["text"] for c in chunks]

@@ -9,6 +9,16 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.61.2] - 2026-11-29
+
+### Fixed
+- The text of an act asked for by number comes first, before the known facts, as a linked document does;
+  the passages the search found in an act named by number (at most `ACT_SEARCH_PASSAGES`, 2) come after
+  the `RETRIEVAL_TOP_K` places instead of competing for them. The known facts that the words of the
+  question bring took all seven places: «dammi il testo completo della delibera di Consiglio n. 121» got
+  six of them (the acts portal, the council, its sessions, the latest acts, and the school books fact
+  for the word «testo»), and the act was cut off; the model answered that its text was not available.
+
 ## [0.61.1] - 2026-11-29
 
 ### Fixed

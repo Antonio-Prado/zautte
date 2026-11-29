@@ -175,6 +175,9 @@ DOCUMENT_PASSAGES = 2
 # job is 38,000, and the one that showed the problem 17,800.
 LINKED_DOCUMENT_CHARS = 40000
 LINKED_DOCUMENTS = 2
+# Of an act named by number, the passages the search found in it (the minutes of the session where
+# the question's subject is discussed) that are added after the RETRIEVAL_TOP_K places.
+ACT_SEARCH_PASSAGES = 2
 
 # Keyword → competent office map — loaded from config/offices.json
 def _load_office_map() -> list[tuple[re.Pattern, str, str, list[re.Pattern]]]:
@@ -680,9 +683,9 @@ def _with_act_texts(known: list[dict], acts: list[dict], query_vec: list[float] 
                  if p["text"].strip()[-200:] not in texts]   # the end: the beginning has the title lines
     log.info(f"Act texts: {len(docs)} from {', '.join(d['source'][-60:] for d in docs)}")
     given = {d["source"] for d in docs}
-    at = next((i for i, k in enumerate(known) if k.get("source") in given), len(known))
-    rest = [k for k in known if k.get("source") not in given]
-    return rest[:at] + docs + rest[at:]
+    # first, before the known facts: the question is about this act, and the facts that its words
+    # bring («delibera di Consiglio», «testo») filled the RETRIEVAL_TOP_K places and cut it off
+    return docs + [k for k in known if k.get("source") not in given]
 
 
 def _dedup_chunks(chunks: list[dict]) -> list[dict]:
@@ -750,7 +753,13 @@ def retrieve_context(query: str, top_k: int = RETRIEVAL_TOP_K) -> list[dict]:
     given = " ".join(k["text"] for k in known if k.get("source") in act_sources)
     chunks = [c for c in chunks if c.get("source") not in known_sources
               or (c["source"] in act_sources and c.get("text", "").strip()[-200:] not in given)]
-    chosen = _with_followups(_with_act_cards((known + chunks)[:top_k], query))
+    # the passages of those acts the search found come after the RETRIEVAL_TOP_K places, not in them:
+    # the known facts the words of the question bring can take all of them
+    act_hits = [c for c in chunks if c.get("source") in act_sources][:ACT_SEARCH_PASSAGES]
+    chunks = [c for c in chunks if c not in act_hits]
+    if act_hits:
+        log.info(f"Act search passages: {len(act_hits)} from {', '.join(c['source'][-60:] for c in act_hits)}")
+    chosen = _with_followups(_with_act_cards((known + chunks)[:top_k] + act_hits, query))
     if ATTACHMENT_PASSAGES > 0 and not vec_is_zero:
         # the PDFs linked by the chosen pages (a regulation, a fee table): their passage closest to
         # the question, which the search over the whole index may have left out
