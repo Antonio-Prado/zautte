@@ -9,6 +9,15 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.61.3] - 2026-11-30
+
+### Fixed
+- On the day of a council session, the session is the next one, not the last one held: the convocations
+  page gives no time, and the calendar fact counted a session dated today as held from midnight, then
+  said that no later session was convened. Asked «quando c'è il prossimo consiglio comunale?» at 00:44
+  on the day of the open session of 30 November (18:00), the model answered that the convocation of the
+  next session was not yet published. A session dated today now has its own line («Seduta di oggi»).
+
 ## [0.61.2] - 2026-11-29
 
 ### Fixed

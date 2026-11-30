@@ -149,26 +149,33 @@ def _short(s: dict) -> str:
 def build_fact(sessions: list[dict], today: date, url: str, site_name: str,
                keywords: list[str] | None = None, require_any: list[str] | None = None) -> dict:
     """The known fact: last session held, next one convened, calendar of this year and the last."""
-    past = [s for s in sessions if s["date"] <= today]
+    # A session dated today has not necessarily been held yet (the page gives no time): it is the
+    # session of the day, the next one for whoever asks during the day.
+    past = [s for s in sessions if s["date"] < today]
+    of_today = [s for s in sessions if s["date"] == today]
     future = [s for s in sessions if s["date"] > today]
     today_s = f"{today.day:02d}/{today.month:02d}/{today.year}"
     lines = [(f"Calendario delle sedute del Consiglio comunale ({site_name}), letto automaticamente dalla "
               f"pagina delle convocazioni del sito il {today_s}."), ""]
     if past:
         last = past[-1]
-        when = "oggi, " if last["date"] == today else ""
-        lines.append(f"Ultima seduta svolta: {when}{_long(last['date'])}"
+        lines.append(f"Ultima seduta svolta: {_long(last['date'])}"
                      + (f" ({last['note']})" if last["note"] else "") + f". Ordine del giorno: {last['url']}")
     else:
         lines.append("Nessuna seduta già svolta risulta nella pagina delle convocazioni.")
+    for s in of_today:
+        lines.append(f"Seduta di oggi: {_long(s['date'])}" + (f" ({s['note']})" if s["note"] else "")
+                     + ". È la prossima seduta: oggi il Consiglio comunale si riunisce (l'ora non è indicata "
+                     f"nella pagina delle convocazioni). Ordine del giorno: {s['url']}")
     if future:
         nxt = future[0]
-        lines.append(f"Prossima seduta convocata: {_long(nxt['date'])}"
+        label = "Seduta successiva a quella di oggi" if of_today else "Prossima seduta convocata"
+        lines.append(f"{label}: {_long(nxt['date'])}"
                      + (f" ({nxt['note']})" if nxt["note"] else "") + f". Ordine del giorno: {nxt['url']}")
         for s in future[1:]:
             lines.append(f"Seduta successiva già convocata: {_long(s['date'])}"
                          + (f" ({s['note']})" if s["note"] else "") + f". Ordine del giorno: {s['url']}")
-    else:
+    elif not of_today:
         lines.append(f"Prossima seduta: al {today_s} non è ancora pubblicata la convocazione di una seduta "
                      f"successiva. La convocazione, con l'ordine del giorno, compare nella pagina {url} di "
                      f"solito circa una settimana prima della seduta.")
@@ -284,8 +291,8 @@ def main() -> int:
     if args.dry_run:
         print(fact["text"])
     written = upsert_fact(KNOWN_FACTS_DYNAMIC_FILE, fact, dry_run=args.dry_run)
-    last = [s for s in sessions if s["date"] <= today]
-    nxt = [s for s in sessions if s["date"] > today]
+    last = [s for s in sessions if s["date"] < today]
+    nxt = [s for s in sessions if s["date"] >= today]
     log.info("%d sessions; last %s; next %s; %s", len(sessions),
              last[-1]["date"].isoformat() if last else "-", nxt[0]["date"].isoformat() if nxt else "-",
              "written" if written and not args.dry_run else "unchanged" if not written else "dry run")
