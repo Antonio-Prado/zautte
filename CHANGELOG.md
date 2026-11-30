@@ -9,6 +9,16 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-11-30
+
+### Added
+- A name the question writes with capitals («Giorgio Vanni», «Max Gazzè») is looked up word for word in
+  the index: the passages that contain it (at most `NAME_PASSAGES`, 3, one per document) are added after
+  the `RETRIEVAL_TOP_K` places whatever their semantic score, when at most `NAME_MAX_DOCUMENTS` (30)
+  documents contain it. Asked «Hai qualche informazione su Giorgio Vanni nella tua knowledge? Ho 80 anni…»,
+  the search found nothing at all: the three passages of the Christmas programme that name the singer
+  scored 0.19-0.37, under `MIN_SIMILARITY` (0.50), and Zautte gave the fixed «no information» answer.
+
 ## [0.61.3] - 2026-11-30
 
 ### Fixed

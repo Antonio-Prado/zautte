@@ -67,6 +67,7 @@ from indexer.vector_store import (
     hybrid_search,
     is_act_label,
     latest_version_passages,
+    name_passages,
     news_followups,
     sources_of_links,
     url_key,
@@ -178,6 +179,12 @@ LINKED_DOCUMENTS = 2
 # Of an act named by number, the passages the search found in it (the minutes of the session where
 # the question's subject is discussed) that are added after the RETRIEVAL_TOP_K places.
 ACT_SEARCH_PASSAGES = 2
+# A name the question writes with capitals («Giorgio Vanni», «Max Gazzè»): the passages that contain
+# it word for word, at most this many, are added after the RETRIEVAL_TOP_K places, whatever their
+# semantic score; only when at most NAME_MAX_DOCUMENTS documents contain it.
+NAME_PASSAGES = 3
+NAME_MAX_DOCUMENTS = 30
+_NAME_RE = re.compile(r"\b[A-ZÀ-Ý][a-zà-ÿ'’]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ'’]+){1,3}\b")
 
 # Keyword → competent office map — loaded from config/offices.json
 def _load_office_map() -> list[tuple[re.Pattern, str, str, list[re.Pattern]]]:
@@ -700,6 +707,34 @@ def _dedup_chunks(chunks: list[dict]) -> list[dict]:
     return result
 
 
+def _names_in(query: str) -> list[str]:
+    """The names a question writes with capitals, two to four words («Giorgio Vanni»); of a longer
+    run also the run without its first word, which may start the sentence («Quando Giorgio Vanni»)."""
+    names: list[str] = []
+    for m in _NAME_RE.finditer(query):
+        words = m.group(0).split()
+        names.append(" ".join(words))
+        if len(words) > 2:
+            names.append(" ".join(words[1:]))
+    return list(dict.fromkeys(names))[:4]
+
+
+def _name_hits(query: str, skip_sources: set[str]) -> list[dict]:
+    """The passages that contain a name of the question (see vector_store.name_passages()), of the
+    documents not already chosen."""
+    hits: list[dict] = []
+    for name in _names_in(query):
+        for c in name_passages(name, limit=NAME_PASSAGES, max_documents=NAME_MAX_DOCUMENTS):
+            if c["source"] not in skip_sources:
+                skip_sources.add(c["source"])
+                hits.append(c)
+        if hits:
+            break
+    if hits:
+        log.info(f"Name passages: {len(hits)} from {', '.join(c['source'][-60:] for c in hits)}")
+    return hits[:NAME_PASSAGES]
+
+
 def retrieve_context(query: str, top_k: int = RETRIEVAL_TOP_K) -> list[dict]:
     """
     Retrieves the most relevant chunks for the query.
@@ -759,7 +794,10 @@ def retrieve_context(query: str, top_k: int = RETRIEVAL_TOP_K) -> list[dict]:
     chunks = [c for c in chunks if c not in act_hits]
     if act_hits:
         log.info(f"Act search passages: {len(act_hits)} from {', '.join(c['source'][-60:] for c in act_hits)}")
-    chosen = _with_followups(_with_act_cards((known + chunks)[:top_k] + act_hits, query))
+    first = (known + chunks)[:top_k] + act_hits
+    # a name the semantic search does not see: its passages come after the places, as the act's do
+    first += _name_hits(query, {c.get("source", "") for c in first})
+    chosen = _with_followups(_with_act_cards(first, query))
     if ATTACHMENT_PASSAGES > 0 and not vec_is_zero:
         # the PDFs linked by the chosen pages (a regulation, a fee table): their passage closest to
         # the question, which the search over the whole index may have left out
