@@ -9,6 +9,14 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.62.2] - 2026-11-30
+
+### Fixed
+- The date given with the question also names tomorrow and the day after tomorrow, with their weekdays
+  («Data di oggi: lunedì 30/11/2026; domani: martedì 01/12/2026; dopodomani: mercoledì 02/12/2026»), so
+  the model does not count days across the end of a month. On 30 November it twice wrote that the TARI
+  balance due on 2 December was due «domani», as if November had 31 days.
+
 ## [0.62.1] - 2026-11-30
 
 ### Fixed
