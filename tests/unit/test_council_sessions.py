@@ -71,9 +71,20 @@ def test_fact_without_a_next_session():
     sessions = [s for s in cs.parse_sessions(PAGE, URL) if s["date"] < date(2026, 11, 1)]
     text = cs.build_fact(sessions, date(2026, 10, 25), URL, "Comune di Esempio")["text"]
     assert "non è ancora pubblicata la convocazione di una seduta successiva" in text
-    # the session of the day counts as held
+    # the session of the day is not held yet (the page gives no time): it is the next one, and the
+    # fact does not say that no session is convened
     text = cs.build_fact(sessions, date(2026, 10, 24), URL, "Comune di Esempio")["text"]
-    assert "Ultima seduta svolta: oggi, sabato 24 ottobre 2026" in text
+    assert "Seduta di oggi: sabato 24 ottobre 2026. È la prossima seduta" in text
+    assert "Ultima seduta svolta: giovedì 16 luglio 2026 (question time)" in text
+    assert "non è ancora pubblicata" not in text
+
+
+def test_session_of_the_day_with_a_later_one():
+    sessions = cs.parse_sessions(PAGE, URL)
+    text = cs.build_fact(sessions, date(2026, 10, 24), URL, "Comune di Esempio")["text"]
+    assert "Seduta di oggi: sabato 24 ottobre 2026" in text
+    assert "Seduta successiva a quella di oggi: giovedì 12 novembre 2026" in text
+    assert "Prossima seduta convocata" not in text
 
 
 def test_upsert_keeps_other_facts_and_is_idempotent(tmp_path):
