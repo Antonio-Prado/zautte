@@ -31,7 +31,7 @@ None of this makes a page that really says something false trustworthy: whoever 
 
 ## Applications
 
-With `APPLY_ENABLED=true` the page where citizens apply posts to `POST /apply` (five per hour per client; a hidden field catches robots): name, email, age (at least 18), district, a line about how they use the services, and the two declarations. The administrator lists them (`GET /applications`, `scripts/applications.py`) and accepts one (`POST /applications/accept`, `--accept`): the account is created and the invitation with the link to choose the password is sent; the person then makes the participation declaration in the chat. Each application is emailed to `APPLY_NOTIFY_EMAIL`. Rows expire after `RETENTION_APPLICATIONS_DAYS`.
+With `APPLY_ENABLED=true` the page where citizens apply posts to `POST /apply` (five per hour per client; a hidden field catches robots): name, email, age (at least 18), district, a line about how they use the services, and the two declarations. The administrator lists them (`GET /applications`, `scripts/applications.py`) and accepts one (`POST /applications/accept`, `--accept`): the account is created and the invitation with the link to choose the password is sent; the person then makes the participation declaration in the chat. Each application is emailed to `APPLY_NOTIFY_EMAIL`. The same email sent again while its application waits for a decision, or when it already has an account, is not recorded: the person gets the same answer, so that the form does not tell whether an email applied or has an account. Rows expire after `RETENTION_APPLICATIONS_DAYS`.
 
 ## Participation declaration
 

@@ -3,7 +3,10 @@ Applications of citizens who ask to take part in the pilot (APPLY_ENABLED).
 
 `POST /apply` (public, rate-limited) stores one JSONL row per application in
 data/applications.jsonl: id, time, name, email, age, district, a line about how the person uses
-the services, the two declarations (of age, notice read) and a status. The administrator
+the services, the two declarations (of age, notice read) and a status. One email has at most one
+application waiting: sent again while the first waits for a decision, or when the email already has
+an account, the application is not recorded (the person gets the same answer, so that the form does
+not tell who applied); after a rejection the person can apply again. The administrator
 reads them (`GET /applications`, or `scripts/applications.py`) and accepts one
 (`POST /applications/accept`): an account is created and the invitation with the link to
 choose the password is sent, like `adduser --send-email`. Rows expire after
@@ -65,8 +68,21 @@ def validate(req: ApplyRequest) -> str | None:
     return None
 
 
-def store(req: ApplyRequest) -> dict:
-    """Appends the application and returns it (with its id)."""
+def _repeated(email: str) -> str | None:
+    """Why an application from `email` would repeat one already handled, or None.
+    Called with the lock of the applications file held."""
+    for e in _read_jsonl(APPLICATIONS_FILE):
+        if str(e.get("email", "")).strip().lower() == email and e.get("status", "new") == "new":
+            return f"pending {e.get('id', '')}"
+    if any(str(u.get("email", "")).strip().lower() == email for u in _load_users()):
+        return "account"
+    return None
+
+
+def store(req: ApplyRequest) -> tuple[dict | None, str | None]:
+    """Appends the application and returns (entry, None). A repeated one is not written and
+    (None, why) comes back: "pending <id>" when an application of the same email still waits for
+    a decision, "account" when the email already has an account."""
     entry = {
         "id": secrets.token_hex(6),
         "ts": now_local().isoformat(timespec="seconds"),
@@ -80,9 +96,13 @@ def store(req: ApplyRequest) -> dict:
         "status": "new",
     }
     APPLICATIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with file_lock(APPLICATIONS_FILE), open(APPLICATIONS_FILE, "a", encoding="utf-8") as f:
-        f.write(dump_line(entry) + "\n")
-    return entry
+    with file_lock(APPLICATIONS_FILE):
+        why = _repeated(entry["email"])
+        if why:
+            return None, why
+        with open(APPLICATIONS_FILE, "a", encoding="utf-8") as f:
+            f.write(dump_line(entry) + "\n")
+    return entry, None
 
 
 def list_all() -> list[dict]:
