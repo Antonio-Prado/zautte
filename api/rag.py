@@ -14,6 +14,7 @@ import re
 import sys
 import threading
 from collections.abc import AsyncGenerator
+from datetime import timedelta
 from pathlib import Path
 
 import httpx
@@ -1057,10 +1058,16 @@ def build_prompt(
 
     office_hint = suggest_office(topic_query or query)
     # Today's date: lets the model tell whether deadlines and calls have already passed. The day of
-    # the week too, so that "this weekend" or "tomorrow" need no calendar arithmetic by the model.
+    # the week too, so that "this weekend" or "tomorrow" need no calendar arithmetic by the model, and
+    # the next two days: on 30 November the model called 2 December «domani» (twice), as if November
+    # had 31 days.
     now = now_local()
-    today = (f"(Data di oggi: {_WEEKDAYS_IT[now.weekday()]} {now:%d/%m/%Y})\n" if language == "it"
-             else f"(Today's date: {_WEEKDAYS_EN[now.weekday()]} {now:%Y-%m-%d})\n")
+    if language == "it":
+        days = [f"{_WEEKDAYS_IT[d.weekday()]} {d:%d/%m/%Y}" for d in (now + timedelta(days=i) for i in range(3))]
+        today = f"(Data di oggi: {days[0]}; domani: {days[1]}; dopodomani: {days[2]})\n"
+    else:
+        days = [f"{_WEEKDAYS_EN[d.weekday()]} {d:%Y-%m-%d}" for d in (now + timedelta(days=i) for i in range(3))]
+        today = f"(Today's date: {days[0]}; tomorrow: {days[1]}; the day after tomorrow: {days[2]})\n"
     # The language of the answer, said again next to the question: the assistant answers in Italian
     # or in English (see detect_language()), and a rule far above, in the instructions, is not
     # enough for a question in a third language, which pulls the answer into that language.
