@@ -9,6 +9,17 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.62.1] - 2026-11-30
+
+### Fixed
+- An application to the pilot sent again by the same email is not recorded twice. A citizen sent the
+  same form at 11:12 and at 11:16; the second was accepted and the first stayed among the applications
+  to decide, where «Accept» could only fail because the email already had an account.
+  Now `POST /apply` records nothing, and sends no second e-mail to `APPLY_NOTIFY_EMAIL`, while an
+  application of the same email waits for a decision or the email has an account; the answer is the
+  same `{"ok": true}`, so the form does not tell who applied. After a rejection, or once the account
+  is removed, the person can apply again.
+
 ## [0.62.0] - 2026-11-30
 
 ### Added

@@ -908,7 +908,9 @@ async def feedback_detail(request: Request, req: FeedbackDetailRequest, backgrou
 @limiter.limit("5/hour")
 async def apply(request: Request, req: ApplyRequest, background_tasks: BackgroundTasks):
     """Records the application of a citizen who asks to take part (public, with APPLY_ENABLED).
-    Always answers ok to a robot that fills the hidden field, without recording anything."""
+    Always answers ok to a robot that fills the hidden field, without recording anything, and
+    to an application repeated by the same email (one still waiting, or an account): the answer
+    does not tell who applied."""
     from config.settings import APPLY_ENABLED
     if not APPLY_ENABLED:
         raise HTTPException(status_code=404, detail="Not Found")
@@ -917,7 +919,10 @@ async def apply(request: Request, req: ApplyRequest, background_tasks: Backgroun
         return {"ok": True}
     if why:
         raise HTTPException(status_code=400, detail=why)
-    entry = await asyncio.to_thread(applications.store, req)
+    entry, repeated = await asyncio.to_thread(applications.store, req)
+    if entry is None:
+        log.info("Repeated application not recorded (%s)", repeated)
+        return {"ok": True}
     log.info("Application %s recorded", entry["id"])
     background_tasks.add_task(_notify_application, entry)
     return {"ok": True}
