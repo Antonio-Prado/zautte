@@ -11,8 +11,8 @@ from indexer import vector_store as vs
 @pytest.fixture
 def store(monkeypatch):
     rows = [
-        ("Programma delle feste.\nESIBIZIONE LIVE DI GIORGIO VANNI\nViale Buozzi – h 15:00\n"
-         "Grande parco giochi e live di Giorgio Vanni.", "https://turismo.example.org/natale/", ""),
+        (("Programma delle feste.\nESIBIZIONE LIVE DI GIORGIO VANNI\nViale Buozzi – h 15:00\n"
+          "Grande parco giochi e live di Giorgio Vanni."), "https://turismo.example.org/natale/", ""),
         ("Il parco giochi del 1° gennaio con esibizione di Giorgio Vanni.", "https://news.example.org/natale", "2026-11-27"),
         ("Il parco giochi del 1° gennaio con esibizione di Giorgio Vanni.", "https://www.example.org/news/natale", ""),
         ("Giorgio Rossi e Mauro Vannini hanno presentato il bilancio.", "https://www.example.org/news/bilancio", ""),
