@@ -242,13 +242,11 @@ def _load_synonyms() -> dict[str, list[str] | dict[str, list[str]]]:
 _SYNONYMS = _load_synonyms()
 
 
-def expand_query(query: str) -> str:
-    """
-    Expands the query with municipal-domain synonyms.
-    Returns the original query + related terms.
-    """
+def _synonym_words(query: str, acronyms: bool) -> list[str]:
+    """The words the synonym keys found in the question add: the acronyms («CI», a key with a capital
+    letter) or the other keys."""
     query_lower = query.lower()
-    expansions = []
+    words = []
     for term, entry in _SYNONYMS.items():
         # An entry is the list of words to add, or {"add": [...], "unless": [...]}: the words are not
         # added when one of the "unless" words starts a word of the question. «aperto» adds the words
@@ -259,13 +257,35 @@ def expand_query(query: str) -> str:
             synonyms, unless = entry, []
         if not isinstance(synonyms, list) or not isinstance(unless, list):
             continue
+        if (term != term.lower()) != acronyms:
+            continue
+        if acronyms:
+            # An acronym matches only written as in the key and as a whole word: «CI» is the identity
+            # card, «ci» the pronoun («ci sono», «cosa ci serve»), «CIIP» another word
+            if not re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", query):
+                continue
         # A term is the start of a word ("nubend" for "nubendi"), never its middle: "cie" inside
         # "autosufficienti" added the identity card, "rata" inside "deliberata" the TARI instalments
-        if not re.search(r"\b" + re.escape(term), query_lower):
+        elif not re.search(r"\b" + re.escape(term), query_lower):
             continue
         if any(re.search(r"\b" + re.escape(str(word).lower()), query_lower) for word in unless):
             continue
-        expansions.extend(str(s) for s in synonyms)
+        words.extend(str(s) for s in synonyms)
+    return words
+
+
+def acronym_words(query: str) -> list[str]:
+    """The words of the acronyms in the question («CI» → «carta d'identità»): they count for the known
+    facts too, so «il rinnovo della CI» brings the fact on the identity card as «carta d'identità» does."""
+    return _synonym_words(query, acronyms=True)
+
+
+def expand_query(query: str) -> str:
+    """
+    Expands the query with municipal-domain synonyms.
+    Returns the original query + related terms.
+    """
+    expansions = acronym_words(query) + _synonym_words(query, acronyms=False)
     if expansions:
         return query + " " + " ".join(expansions)
     return query
@@ -418,7 +438,7 @@ def _dynamic_known_facts() -> list[dict]:
 
 def _inject_known_facts(query: str) -> list[dict]:
     """Returns the known facts relevant to the query (static ones first, then the dynamic ones)."""
-    lowered = query.lower()
+    lowered = " ".join([query, *acronym_words(query)]).lower()
     words = set(re.findall(r"\w+", lowered))
     today = now_local().date()   # read at every question: a fact ends at midnight without a restart
     results = []

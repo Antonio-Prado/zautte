@@ -9,6 +9,16 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.62.3] - 2026-11-30
+
+### Fixed
+- An acronym in the question works like the words it stands for. «Quanto tempo prima della scadenza posso
+  procedere al rinnovo della CI» got «not found»: the known fact on the identity card says when it can be
+  renewed, but «CI» is none of its words, and the search, with «CI» alone, brought only pages about CIIP and
+  budgets. A `config/synonyms.json` key with a capital letter (`"CI"`, `"C.I."`) is now an acronym: it
+  matches only written that way and as a whole word, so «ci» the pronoun («ci sono», «cosa ci serve») and
+  «CIIP» are left alone, and its words are added to the search and count for the known facts.
+
 ## [0.62.2] - 2026-11-30
 
 ### Fixed

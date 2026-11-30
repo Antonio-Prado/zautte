@@ -1,5 +1,6 @@
 {
   "identity card": ["ID document", "electronic ID"],
+  "ID": ["identity card", "ID document"],
   "waste tax": ["garbage tax", "waste collection fee"],
   "open": {"add": ["opening hours", "office hours"], "unless": ["council", "session"]}
 }
