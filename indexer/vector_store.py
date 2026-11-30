@@ -1110,6 +1110,61 @@ def _build_acts_index(metadata: list[dict]) -> dict[tuple[int, int], list[tuple[
     return index
 
 
+def name_passages(name: str, limit: int = 3, max_documents: int = 30) -> list[dict]:
+    """The passages that contain a name word for word («Giorgio Vanni»), however far the rest of the
+    passage is from the question: a name is a small part of a long passage, and its semantic score
+    stays under MIN_SIMILARITY (0.29-0.37 for the three passages of the Christmas programme that name
+    the singer, 30/11/2026). Only a rare name: when more than `max_documents` documents contain it
+    («San Benedetto», «Consiglio Comunale») nothing is returned. The passages with the name most
+    often come first, then the most recent; one per document, at most `limit`."""
+    words = _tokenize(name)
+    if len(words) < 2:
+        return []
+    with _lock:
+        return _name_passages(words, limit, max_documents)
+
+
+def _name_passages(words: list[str], limit: int, max_documents: int) -> list[dict]:
+    _ensure_loaded()
+    _ensure_bm25()
+    if _bm25 is None or any(w not in _bm25.idf for w in words):
+        return []
+    rarest = max(words, key=_bm25.idf.__getitem__)
+    phrase = re.compile(r"(?<![a-zà-ü])" + r"[^a-zà-ü]+".join(map(re.escape, words)) + r"(?![a-zà-ü])")
+    found: dict[str, tuple[int, str, int]] = {}   # document → (occurrences, date, row)
+    seen_texts: set[str] = set()
+    for i, freqs in enumerate(_bm25.doc_freqs):
+        if rarest not in freqs:
+            continue
+        meta = _metadata[i]
+        text = _body(meta)
+        hits = len(phrase.findall(text.lower()))
+        if not hits or text in seen_texts:
+            continue
+        seen_texts.add(text)
+        doc = _kept_meta(meta).get("source", "")
+        key = (hits, meta.get("date", "") or "")
+        if doc not in found or key > found[doc][:2]:
+            found[doc] = (*key, i)
+        if len(found) > max_documents:
+            return []
+    results = []
+    for _, _, i in sorted(found.values(), reverse=True)[:limit]:
+        meta = _metadata[i]
+        doc = _kept_meta(meta)
+        results.append({
+            "text":     meta.get("text", ""),
+            "source":   doc.get("source", ""),
+            "title":    doc.get("title", ""),
+            "display_title": _title(doc),
+            "doc_type": meta.get("doc_type", ""),
+            "category": meta.get("category", ""),
+            "date":     meta.get("date", ""),
+            "score":    0.0,
+        })
+    return results
+
+
 def find_acts(number: int, year: int, kind: str = "", limit: int = 4) -> list[dict]:
     """The acts with that number and year, as search results (score 1.0). `kind` («determina»,
     «ordinanza», «delibera», «decreto») keeps only the acts of that kind; '' keeps them all."""
