@@ -923,12 +923,28 @@ def _links_in(text: str) -> set[str]:
     return {k for k in keys if "/" in k}
 
 
+# «Delibera n. 147 del 12/10/2026», «delibera n. 147 del 12 ottobre 2026»: an act named in an answer
+_ANSWER_ACT_RE = re.compile(
+    r"(?:\bn\.|\bn°|\bnumero)\s*(\d{1,6})\s+del\s+"
+    r"(\d{1,2}[/.]\d{1,2}[/.]\d{4}|\d{1,2}°?\s+(?:" + "|".join(_MONTHS) + r")\s+\d{4})\b",
+    re.IGNORECASE)
+_LABEL_ACT_RE = re.compile(r"n\. (\d{1,6}) del (\d\d/\d\d/\d{4})$")
+
+
+def _acts_named(text: str) -> set[tuple[int, str]]:
+    """(number, dd/mm/yyyy) of the acts a text names by number and date."""
+    return {(int(number), d) for number, date in _ANSWER_ACT_RE.findall(text or "")
+            for d in _query_dates(date)}
+
+
 def shown_sources(answer_text: str, sources: list[dict]) -> list[dict]:
     """The sources listed under an answer: those it cites, not every passage the model was given.
 
     Listing all of them put under the answer old news items and unrelated files that only
-    happened to be retrieved. A source is cited when the answer carries its link or its title, or a
-    link written inside its passage (a known fact pointing to a page of its own); a bare host, as in
+    happened to be retrieved. A source is cited when the answer carries its link or its title, a
+    link written inside its passage (a known fact pointing to a page of its own), or the number and
+    date of the act it is («Delibera n. 147 del 12/10/2026», the label the prompt gives the model:
+    an act is named that way, and its long title is not copied); a bare host, as in
     "visit https://www.example.it", cites nothing. When the answer cites none (it asks to be more
     specific, finds nothing, quotes only a fact's phone numbers) the known facts it was given are
     listed: they are written by the administrator, any other passage would be noise. Takes the
@@ -936,17 +952,21 @@ def shown_sources(answer_text: str, sources: list[dict]) -> list[dict]:
     """
     links = _links_in(answer_text)
     text = (answer_text or "").lower()
+    acts = _acts_named(answer_text)
 
     def cited(s: dict) -> bool:
         if s.get("url") and url_key(s["url"]) in links:
             return True
         if links & set(s.get("links", ())):
             return True
+        m = _LABEL_ACT_RE.search(s.get("act") or "")
+        if m and (int(m[1]), m[2]) in acts:
+            return True
         title = (s.get("title") or "").split(" - ")[0].strip().lower()
         return len(title) >= 15 and title in text
 
     picked = [s for s in sources if cited(s)] or [s for s in sources if s.get("known")]
-    return [{k: v for k, v in s.items() if k not in ("known", "links")} for s in picked]
+    return [{k: v for k, v in s.items() if k not in ("known", "links", "act")} for s in picked]
 
 
 _EXAMPLE_HOSTS = {"esempio.it", "example.it", "example.com", "example.org", "example.net"}
@@ -1895,8 +1915,9 @@ async def answer(
                             topic_query=retrieval_query)
 
     # Hide the source URL on migrated domains: the link would be dead, so
-    # the source is shown by title only (empty url). "known" and "links" (the pages linked from the
-    # passages) are internal: shown_sources() uses them to keep only the cited sources, then drops them.
+    # the source is shown by title only (empty url). "known", "links" (the pages linked from the
+    # passages) and "act" (the act the source is, «Delibera n. 147 del 12/10/2026») are internal:
+    # shown_sources() uses them to keep only the cited sources, then drops them.
     unique_sources: list[dict] = []
     by_key: dict[str, dict] = {}
     for c in chunks:
@@ -1907,11 +1928,13 @@ async def answer(
         # The same file with and without www. (or http/https) counts once.
         key = url_key(url) if url else f"title::{title}"
         links = _links_in(c.get("text", ""))
+        act = c.get("act", "") if is_act_label(c.get("act", "")) else ""
         if key in by_key:
             by_key[key]["links"] = sorted(set(by_key[key]["links"]) | links)
+            by_key[key]["act"] = by_key[key]["act"] or act
             continue
         by_key[key] = {"title": title, "url": url, "score": c["score"],
-                       "known": bool(c.get("known")), "links": sorted(links)}
+                       "known": bool(c.get("known")), "links": sorted(links), "act": act}
         unique_sources.append(by_key[key])
     # What was retrieved, kept in the answers log: the shown sources alone do not tell why an answer went wrong
     retrieved = [{"title": s["title"], "url": s["url"]} for s in unique_sources]

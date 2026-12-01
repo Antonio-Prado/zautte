@@ -32,3 +32,27 @@ def test_a_bare_host_cites_nothing_and_falls_back_to_the_known_facts():
 def test_short_titles_do_not_match_by_chance():
     short = {"title": "TARI", "url": "", "score": 0.6, "known": False, "links": []}
     assert shown_sources("TARI is paid in two instalments.", [short]) == []
+
+
+ACT = {"title": "Linee programmatiche relative alle azioni e ai progetti da realizzare nel corso del mandato",
+       "url": "https://acts.example.org/?page_id=1&dettaglio=173562", "score": 0.6, "known": False,
+       "links": [], "act": "Delibera n. 147 del 12/10/2026"}
+
+
+def test_an_act_named_by_number_and_date_cites_its_source():
+    # the label the prompt gives the model («atto=Delibera n. 147 del 12/10/2026») is how it names the
+    # act: the long title of the act is not copied
+    text = "Le **Linee programmatiche 2026-2031** (Delibera n. 147 del 12/10/2026) prevedono…"
+    assert shown_sources(text, [NEWS, ACT]) == [
+        {"title": ACT["title"], "url": ACT["url"], "score": 0.6}]
+
+
+def test_the_act_may_be_named_with_the_month_in_words():
+    assert [s["url"] for s in shown_sources("la delibera n.147 del 12 ottobre 2026", [ACT])] == [ACT["url"]]
+    assert [s["url"] for s in shown_sources("deliberazione numero 147 del 12.10.2026", [ACT])] == [ACT["url"]]
+
+
+def test_another_number_or_date_does_not_cite_the_act():
+    for text in ("Delibera n. 14 del 12/10/2026", "Delibera n. 147 del 13/10/2026",
+                 "Delibera n. 1470 del 12/10/2026", "il 12/10/2026 sono state approvate 147 delibere"):
+        assert shown_sources(text, [NEWS, ACT]) == [], text
