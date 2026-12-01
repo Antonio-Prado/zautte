@@ -9,6 +9,22 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.62.8] - 2026-12-01
+
+### Fixed
+- A mistake of a previous answer is said openly. Asked why it had not used the latest documents, the
+  assistant answered that it had «answered on both years», which was not true; told that it had named the
+  wrong signatory, it called the user's premise, made of its own words, «not confirmed». The rules against
+  retracting a right answer when the user only asks for confirmation forbade writing that a correction was
+  being made. Both prompts now ask, when the context contradicts something said in an earlier answer, to say
+  so in one sentence at the start, naming the wrong detail and the right one; a confirmation question still
+  gets what the context supports.
+- With two yearly versions of a document in the context, the latest is used and each detail is given to its
+  year: the signatory of the 2025 notice had been given to the one of 2026.
+- People's personal data are not given even when a document contains them: asked who an officer was, the
+  answer gave his date and place of birth from his CV. Name, role, post, published qualifications and
+  experience and the contacts of the office stay.
+
 ## [0.62.7] - 2026-12-01
 
 ### Fixed
