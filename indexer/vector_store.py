@@ -1641,6 +1641,14 @@ def _apply_keep(keep: list[int]):
     _pdf_title_count = None
 
 
+def removable_chunks(stale: set[str]) -> tuple[int, int]:
+    """(passages remove_sources(stale) would remove, passages any cleanup may remove at all): the
+    syncs compare the two before removing (see scripts/sync.py)."""
+    _ensure_loaded()
+    removable = [m for m in _metadata if not _is_protected(m)]
+    return sum(1 for m in removable if m.get("source") in stale), len(removable)
+
+
 def remove_sources(stale: set[str], keep_inbox: bool = True) -> int:
     """Removes all chunks whose sources are no longer in the current crawl.
     Inbox and news chunks stay (keep_inbox): they do not come from the crawl, so

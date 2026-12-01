@@ -66,6 +66,29 @@ SITE_INFO_URL = os.getenv("SITE_INFO_URL", "").strip()
 # --- Crawling ---
 CRAWL_MAX_PAGES = 0            # 0 = no limit
 CRAWL_DELAY_SECONDS = 0.3      # pause between requests (~3 pages/second)
+# A site may refuse more than a few dozen requests a minute (429 Too Many Requests): every request
+# to the same host waits CRAWL_HOST_INTERVAL seconds after the previous one, whatever the outcome
+# of that one; a 429 doubles the interval of that host (up to 10 s) for the rest of the crawl.
+# A 429 or a 5xx is tried again CRAWL_RETRIES times, after the Retry-After the site gives or 30 s
+# per attempt, at most CRAWL_RETRY_MAX_WAIT seconds.
+CRAWL_HOST_INTERVAL = float(os.getenv("CRAWL_HOST_INTERVAL", "1.0"))
+CRAWL_RETRIES = int(os.getenv("CRAWL_RETRIES", "3"))
+CRAWL_RETRY_MAX_WAIT = float(os.getenv("CRAWL_RETRY_MAX_WAIT", "120"))
+# A crawl removes a known URL only when the site says it is gone (404, 410), or when the URL was not
+# reached and (almost) no request of the crawl failed (a page that answers 429 or 5xx hides the links
+# under it). Never more than CRAWL_REMOVE_MAX_SHARE of the known URLs at once (at least 50 are allowed).
+CRAWL_REMOVE_MAX_SHARE = float(os.getenv("CRAWL_REMOVE_MAX_SHARE", "0.10"))
+# A few failures are normal (a slow PDF, a network hiccup: 6 on 9/11/2026): up to
+# CRAWL_FAILURE_TOLERANCE failed requests, or 0.5% of the requests if more, the unreached URLs are
+# still removed. A host that fails CRAWL_HOST_MAX_FAILURES times in a row (after the retries) is not
+# asked again in that crawl: a site down for hours does not hold the sync lock for hours.
+CRAWL_FAILURE_TOLERANCE = int(os.getenv("CRAWL_FAILURE_TOLERANCE", "10"))
+CRAWL_HOST_MAX_FAILURES = int(os.getenv("CRAWL_HOST_MAX_FAILURES", "5"))
+# The syncs do not remove from the index more than STALE_REMOVAL_MAX_SHARE of the passages they may
+# remove (those of the crawled sites), with at least STALE_REMOVAL_MIN_CHUNKS always allowed: on
+# 30/11/2026 and 1/12/2026 a site answering 429 made them remove 7,371 and 46,841 passages.
+STALE_REMOVAL_MAX_SHARE = float(os.getenv("STALE_REMOVAL_MAX_SHARE", "0.05"))
+STALE_REMOVAL_MIN_CHUNKS = int(os.getenv("STALE_REMOVAL_MIN_CHUNKS", "500"))
 # Allowed domains: comma-separated list in .env
 # Example: CRAWL_ALLOWED_DOMAINS=www.comune.example.it,trasparenza.comune.example.it
 CRAWL_ALLOWED_DOMAINS = [
