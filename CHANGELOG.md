@@ -9,6 +9,21 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.62.6] - 2026-12-01
+
+### Fixed
+- A site that refuses requests no longer makes the syncs remove its pages. On 30/11/2026 and 1/12/2026
+  the Comune's site answered «429 Too Many Requests» (and, briefly, «Servizio in manutenzione») to most
+  requests: the pause between requests was skipped after every error, so after the first 429 the crawler
+  sent one request every 125 ms (233 in a minute, all refused); the pages behind the refused ones were
+  never reached, and the incremental and full syncs removed 7,371 and 46,841 passages of pages still on
+  line (service cards, offices, forms). Now every request to a host waits at least `CRAWL_HOST_INTERVAL`
+  seconds after the previous one, a 429 slows that host down, a 429 or a 5xx is tried again after the
+  `Retry-After` the site gives, a host that keeps failing is not asked again in that crawl, a known URL
+  is removed only when the site answers 404 or 410 or when (almost) no request of the crawl failed, a
+  full crawl keeps from the previous index the pages it could not read, and a sync that would remove
+  more than 5% of the crawled passages skips the cleanup, logs an error and sends an email.
+
 ## [0.62.5] - 2026-12-01
 
 ### Fixed

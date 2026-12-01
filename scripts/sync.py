@@ -43,7 +43,15 @@ from api.privdrop import drop_to_sync_user
 
 drop_to_sync_user()   # as root: become the sync account before config.settings reads .env
 
-from config.settings import ADMIN_API_KEY, API_PORT, SYNC_CONTROL_DIR, is_migrated_source, now_local
+from config.settings import (
+    ADMIN_API_KEY,
+    API_PORT,
+    STALE_REMOVAL_MAX_SHARE,
+    STALE_REMOVAL_MIN_CHUNKS,
+    SYNC_CONTROL_DIR,
+    is_migrated_source,
+    now_local,
+)
 from crawler.crawler import crawl
 from indexer.indexer import index_pages, index_pdfs, load_index
 from indexer.vector_store import (
@@ -51,6 +59,7 @@ from indexer.vector_store import (
     get_indexed_sources,
     get_stats,
     get_zero_vector_chunks,
+    removable_chunks,
     remove_sources,
     update_embeddings,
 )
@@ -97,6 +106,28 @@ def print_separator(title: str = ""):
         log.info(line)
 
 
+def cleanup_allowed(to_remove: int, removable: int) -> bool:
+    """Whether a cleanup may remove `to_remove` of the `removable` passages of the crawled sites. On
+    30/11/2026 and 1/12/2026 the Comune's site answered 429 to most requests and the syncs removed
+    7,371 and 46,841 passages of pages still on line; a normal week removes a few hundred."""
+    return to_remove <= max(STALE_REMOVAL_MIN_CHUNKS, int(removable * STALE_REMOVAL_MAX_SHARE))
+
+
+def remove_stale(stale: set[str]) -> int:
+    """Removes the passages of `stale`, unless they are too many (see cleanup_allowed)."""
+    to_remove, removable = removable_chunks(stale)
+    if not cleanup_allowed(to_remove, removable):
+        text = (f"{to_remove} of {removable} passages of {len(stale)} sources would be removed, more than allowed "
+                f"(STALE_REMOVAL_MAX_SHARE {STALE_REMOVAL_MAX_SHARE}, STALE_REMOVAL_MIN_CHUNKS "
+                f"{STALE_REMOVAL_MIN_CHUNKS}): check the crawl, the site may have refused the requests")
+        log.error(f"Cleanup SKIPPED: {text}")
+        _notify("Zautte — pulizia dell'indice saltata",
+                "La sincronizzazione stava per togliere dall'indice troppe pagine in una volta e si è fermata: "
+                "nulla è stato tolto.\n\n" + text + "\n\nDettagli in /var/log/chatbot-sync.log.\n")
+        return 0
+    return remove_sources(stale)
+
+
 async def run_sync(mode: str, backfill: bool = False):
     started_at = now_local()
     print_separator(f"SYNC — mode: {mode.upper()}")
@@ -121,7 +152,7 @@ async def run_sync(mode: str, backfill: bool = False):
         }
         if stale:
             log.info(f"Cleanup: {len(stale)} sources no longer on the site")
-            remove_sources(stale)
+            remove_stale(stale)
 
         print_separator("Phase 3/3: Document inbox")
         process_inbox()
@@ -152,7 +183,7 @@ async def run_sync(mode: str, backfill: bool = False):
                       and not is_migrated_source(s)}
         if stale_html:
             log.info(f"Cleanup: {len(stale_html)} stale HTML sources to remove")
-            remove_sources(stale_html)
+            remove_stale(stale_html)
 
         print_separator("Phase 3/3: Document inbox")
         process_inbox()

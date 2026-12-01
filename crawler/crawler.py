@@ -14,6 +14,7 @@ import json
 import logging
 import re
 import sys
+import time
 from pathlib import Path
 from urllib.parse import parse_qsl, urldefrag, urlencode, urljoin, urlparse
 
@@ -28,11 +29,17 @@ from config.settings import (
     CRAWL_DOMAIN_MAX_PATH_DEPTH,
     CRAWL_EXCLUDE_PATTERNS,
     CRAWL_EXTRA_START_URLS,
+    CRAWL_FAILURE_TOLERANCE,
+    CRAWL_HOST_INTERVAL,
+    CRAWL_HOST_MAX_FAILURES,
     CRAWL_MAX_PAGES,
     CRAWL_MAX_PATH_DEPTH,
     CRAWL_MAX_QUERY_VARIANTS,
     CRAWL_PAGE_ALIASES,
     CRAWL_PDF_EXCLUDE_PATTERNS,
+    CRAWL_REMOVE_MAX_SHARE,
+    CRAWL_RETRIES,
+    CRAWL_RETRY_MAX_WAIT,
     CRAWL_SECTION_RULES,
     CRAWL_URL_ALIASES,
     DOCUMENTS_DIR,
@@ -93,14 +100,118 @@ def _describe(resp: httpx.Response) -> str:
     return f"HTTP {resp.status_code}, {ct}, '{snippet}'"
 
 
-async def _get(client: httpx.AsyncClient, url: str) -> httpx.Response:
-    """GET without cookies. The httpx client keeps cookies between requests; on
+# Answers that say "not now", not "not here": tried again, and never taken as a removed page
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+GONE_STATUSES = frozenset({404, 410})
+
+
+class HostPacer:
+    """At least `interval` seconds between two requests to the same host, counted from the start of
+    the previous one: the pause no longer depends on what the crawl loop does after an answer. The
+    pause at the end of the loop was skipped by every `continue` (an error, an unchanged page), and
+    after the first 429 of the Comune's site the requests left every 125 ms: 233 in a minute, all
+    refused (1/12/2026). A 429 doubles the interval of that host, up to 10 s."""
+
+    MAX_INTERVAL = 10.0
+
+    def __init__(self, interval: float = CRAWL_HOST_INTERVAL, clock=time.monotonic, sleep=asyncio.sleep):
+        self.interval = max(0.0, interval)
+        self._clock, self._sleep = clock, sleep
+        self._last: dict[str, float] = {}
+        self._intervals: dict[str, float] = {}
+        self._failures: dict[str, int] = {}
+
+    def interval_of(self, host: str) -> float:
+        return self._intervals.get(host, self.interval)
+
+    async def wait(self, host: str) -> None:
+        last = self._last.get(host)
+        if last is not None:
+            pause = last + self.interval_of(host) - self._clock()
+            if pause > 0:
+                await self._sleep(pause)
+        self._last[host] = self._clock()
+
+    def slow_down(self, host: str) -> None:
+        self._intervals[host] = min(max(self.interval_of(host) * 2, 2.0), self.MAX_INTERVAL)
+
+    def failed(self, host: str) -> None:
+        """A request to `host` failed after the retries."""
+        self._failures[host] = self._failures.get(host, 0) + 1
+
+    def answered(self, host: str) -> None:
+        self._failures[host] = 0
+
+    def down(self, host: str) -> bool:
+        """`host` failed CRAWL_HOST_MAX_FAILURES times in a row: not asked again in this crawl."""
+        return self._failures.get(host, 0) >= CRAWL_HOST_MAX_FAILURES
+
+
+class HostDown(httpx.RequestError):
+    """A host that kept failing: the request is not made (it counts as failed)."""
+
+
+def retry_wait(resp: httpx.Response, attempt: int) -> float:
+    """Seconds before trying again: the Retry-After the site gives (in seconds), else 30 s per
+    attempt; at most CRAWL_RETRY_MAX_WAIT."""
+    value = (resp.headers.get("retry-after") or "").strip()
+    wait = float(value) if value.isdigit() else 30.0 * attempt
+    return min(max(wait, 1.0), CRAWL_RETRY_MAX_WAIT)
+
+
+async def _get(client: httpx.AsyncClient, url: str, pacer: HostPacer | None = None,
+               sleep=asyncio.sleep) -> httpx.Response:
+    """GET without cookies, paced per host, with the answers of RETRY_STATUSES tried again.
+    The httpx client keeps cookies between requests; on
     a tourism subdomain the WordPress Post Views Counter plugin adds every
     visited post to the pvc_visits cookie, and after ~1,650 pages the header exceeds
     the Apache limit (8 KB): from then on every request to the site, PDFs included,
     got 400 Bad Request. No crawled page requires cookies."""
-    client.cookies.clear()
-    return await get_limited_async(client, url, CRAWL_ALLOWED_DOMAINS)
+    host = urlparse(url).hostname or ""
+    if pacer is not None and pacer.down(host):
+        raise HostDown(f"{host} kept failing: not asked again in this crawl", request=httpx.Request("GET", url))
+    attempt = 0
+    while True:
+        if pacer is not None:
+            await pacer.wait(host)
+        client.cookies.clear()
+        try:
+            resp = await get_limited_async(client, url, CRAWL_ALLOWED_DOMAINS)
+        except httpx.RequestError:
+            if pacer is not None:
+                pacer.failed(host)
+            raise
+        if resp.status_code not in RETRY_STATUSES or attempt >= CRAWL_RETRIES:
+            if pacer is not None:
+                (pacer.failed if resp.status_code in RETRY_STATUSES else pacer.answered)(host)
+            return resp
+        attempt += 1
+        if resp.status_code == 429 and pacer is not None:
+            pacer.slow_down(host)
+        wait = retry_wait(resp, attempt)
+        log.warning(f"  HTTP {resp.status_code}: {url} — attempt {attempt}/{CRAWL_RETRIES} in {wait:.0f} s")
+        await sleep(wait)
+
+
+def removal_plan(unreached: list[str], gone: set[str], failed: int, known: int,
+                 requests: int = 0) -> tuple[list[str], str]:
+    """Which known URLs the crawl removes, and why the others stay.
+
+    unreached: known URLs the crawl did not visit; gone: URLs that answered 404 or 410; failed: how
+    many requests ended in a 429, a 5xx or a network error after the retries; known: how many URLs
+    the state knew; requests: how many requests the crawl made. A URL the site says is gone is removed.
+    An unreached URL is removed only when (almost) no request failed, at most CRAWL_FAILURE_TOLERANCE
+    or 0.5% of the requests: a page that answers 429 hides every link under it, and on 30/11/2026 and
+    1/12/2026 the pages behind it were removed as if deleted from the site. Never more than
+    CRAWL_REMOVE_MAX_SHARE of the known URLs (at least 50)."""
+    healthy = failed <= max(CRAWL_FAILURE_TOLERANCE, int(requests * 0.005))
+    candidates = sorted(set(unreached) | gone) if healthy else sorted(gone)
+    note = "" if healthy else (f"{failed} requests failed: {len(set(unreached) - gone)} URLs not reached "
+                               f"are kept")
+    limit = max(50, int(known * CRAWL_REMOVE_MAX_SHARE))
+    if len(candidates) > limit:
+        return [], f"{len(candidates)} URLs to remove, more than {limit}: none removed, check the site"
+    return candidates, note
 
 
 # The pages of the news site (the Bulletin) are indexed by scripts/news_sync.py, with the text of the
@@ -474,8 +585,10 @@ async def crawl(start_url: str = SITE_URL, incremental: bool = False) -> dict:
     # In incremental mode we load the existing index as a base
     existing_index: dict = {"pages": [], "pdfs": []}
     index_path = CRAWL_CACHE_DIR / "index.json"
-    if incremental and index_path.exists():
+    if index_path.exists():
+        # also in full mode: a known page the crawl could not reach is kept from here (see below)
         existing_index = json.loads(index_path.read_text(encoding="utf-8"))
+    if incremental:
         # Pre-populate results with everything we already know
         results_pages = list(existing_index.get("pages", []))
         results_pdfs = list(existing_index.get("pdfs", []))
@@ -505,6 +618,9 @@ async def crawl(start_url: str = SITE_URL, incremental: bool = False) -> dict:
     new_pages = 0
     updated_pages = 0
     skipped_pages = 0
+    pacer = HostPacer()
+    gone: set[str] = set()     # URLs the site says are gone (404, 410)
+    failed = 0                 # requests that ended in a 429, a 5xx or a network error
 
     async with httpx.AsyncClient(
         headers=headers, follow_redirects=True, timeout=30.0, trust_env=False,
@@ -520,13 +636,17 @@ async def crawl(start_url: str = SITE_URL, incremental: bool = False) -> dict:
             try:
                 limit_str = str(CRAWL_MAX_PAGES) if CRAWL_MAX_PAGES else "∞"
                 log.info(f"[{len(visited)}/{limit_str}] {url}")
-                resp = await _get(client, url)
+                resp = await _get(client, url, pacer)
                 content_type = resp.headers.get("content-type", "")
 
                 if resp.status_code >= 400:
                     # Error pages (404, 400, 503...) must not be indexed
                     # nor treated as content: they used to end up in the HTML parser.
                     log.warning(f"  HTTP error: {url} — {_describe(resp)}")
+                    if resp.status_code in GONE_STATUSES:
+                        gone.add(url)
+                    elif resp.status_code in RETRY_STATUSES:
+                        failed += 1
                     continue
 
                 # --- HTML page ---
@@ -622,6 +742,7 @@ async def crawl(start_url: str = SITE_URL, incremental: bool = False) -> dict:
 
             except httpx.RequestError as e:
                 log.warning(f"  Network error: {url} — {e}")
+                failed += 1
             except Exception:
                 log.exception(f"  Unexpected error: {url}")
 
@@ -636,9 +757,13 @@ async def crawl(start_url: str = SITE_URL, incremental: bool = False) -> dict:
                 continue
             visited.add(pdf_url)
             try:
-                resp = await _get(client, pdf_url)
+                resp = await _get(client, pdf_url, pacer)
                 if not _pdf_response_ok(resp):
                     log.warning(f"  Invalid PDF: {pdf_url} — {_describe(resp)}")
+                    if resp.status_code in GONE_STATUSES:
+                        gone.add(pdf_url)
+                    elif resp.status_code in RETRY_STATUSES:
+                        failed += 1
                     continue
                 # A PDF not in the index must always be saved and marked
                 # changed, even if the state already knows its hash: otherwise
@@ -653,6 +778,7 @@ async def crawl(start_url: str = SITE_URL, incremental: bool = False) -> dict:
                 log.info(f"  PDF: {fname} ({len(resp.content)//1024} KB)")
             except (httpx.HTTPError, OSError) as e:
                 log.warning(f"  PDF error {pdf_url}: {e}")
+                failed += 1
             await asyncio.sleep(CRAWL_DELAY_SECONDS)
 
         # --- Remove pages that disappeared from the site ---
@@ -660,14 +786,31 @@ async def crawl(start_url: str = SITE_URL, incremental: bool = False) -> dict:
         # but they are still on the site: without this line they were reported as removed and
         # re-downloaded as new the following week (109 «RIMOSSO» and 142 «nuovi» on 05/10/2026).
         visited |= pdf_urls & known_pdf_urls
-        removed = state.get_removed_urls(visited)
+        removed, note = removal_plan(state.get_removed_urls(visited), {u for u in gone if u in state},
+                                     failed, state.stats()["total_tracked"], requests=len(visited))
+        if note:
+            log.warning(f"\n{note}")
         if removed:
             log.info(f"\n{len(removed)} URLs no longer found on the site:")
+            drop = set(removed)
             for url in removed:
                 log.info(f"  REMOVED: {url}")
                 state.remove(url)
-                results_pages = [p for p in results_pages if p["url"] != url]
-                results_pdfs  = [p for p in results_pdfs  if p["url"] != url]
+            results_pages = [p for p in results_pages if p["url"] not in drop]
+            results_pdfs = [p for p in results_pdfs if p["url"] not in drop]
+        if not incremental:
+            # a full crawl starts from nothing: the known pages it could not reach and did not remove
+            # come from the previous index, or the full sync would remove them from the store as gone
+            have = {p["url"] for p in results_pages} | {p["url"] for p in results_pdfs}
+            kept_pages = [p for p in existing_index.get("pages", [])
+                          if p["url"] not in have and p["url"] in state and p.get("file") and Path(p["file"]).exists()]
+            kept_pdfs = [p for p in existing_index.get("pdfs", [])
+                         if p["url"] not in have and p["url"] in state and p.get("file") and _is_pdf_file(Path(p["file"]))]
+            if kept_pages or kept_pdfs:
+                log.warning(f"{len(kept_pages)} pages and {len(kept_pdfs)} PDFs not read in this crawl kept "
+                            f"from the previous one")
+                results_pages += kept_pages
+                results_pdfs += kept_pdfs
 
     # Save state and index
     state.save()
@@ -682,6 +825,7 @@ async def crawl(start_url: str = SITE_URL, incremental: bool = False) -> dict:
 
     mode = "incrementale" if incremental else "completo"
     log.info(f"=== Crawl {mode} completed ===")
+    log.info(f"Requests failed after the retries: {failed} | Gone (404, 410): {len(gone)}")
     if incremental:
         log.info(f"New: {new_pages} | Updated: {updated_pages} | Unchanged: {skipped_pages}")
     log.info(f"Index total: {len(results_pages)} pages, {len(results_pdfs)} PDFs")

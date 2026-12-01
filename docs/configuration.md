@@ -247,6 +247,12 @@ Parameters that are not variables of `.env` (constants in `config/settings.py`, 
 | `SERVICE_USER` | *(empty)* | Account that `purge_logs` and `adduser` become when started as root (see [Operations](operations.md)); empty = owner of the existing data files; the script stops if it cannot be determined |
 | `CRAWL_MAX_PAGE_MB` / `CRAWL_MAX_FILE_MB` | `20` / `100` | Largest download accepted: pages and feeds / PDFs and other attachments |
 | `CRAWL_MAX_DOWNLOAD_SECONDS` | `300` | Longest time of one download; a slower one is dropped |
+| `CRAWL_HOST_INTERVAL` | `1.0` | Seconds between two requests of the crawler to the same host (a 429 doubles them for that host, up to 10) |
+| `CRAWL_RETRIES` / `CRAWL_RETRY_MAX_WAIT` | `3` / `120` | Attempts again after a 429 or a 5xx, and the longest wait before one (seconds) |
+| `CRAWL_REMOVE_MAX_SHARE` | `0.10` | Largest share of the known URLs one crawl may remove (at least 50) |
+| `CRAWL_FAILURE_TOLERANCE` | `10` | Failed requests (429, 5xx, network) a crawl may have, or 0.5% of its requests if more, and still remove the URLs it did not reach |
+| `CRAWL_HOST_MAX_FAILURES` | `5` | Consecutive failed requests after which a host is not asked again in that crawl |
+| `STALE_REMOVAL_MAX_SHARE` / `STALE_REMOVAL_MIN_CHUNKS` | `0.05` / `500` | Largest share of the passages of the crawled sites a sync may remove as gone, and the number always allowed; past that the cleanup is skipped with an error in the log |
 | `CRAWL_MAX_QUERY_VARIANTS` | `25` | Query-string variants of one path the crawler follows (endless calendars and filters) |
 | `PDF_MAX_PAGES` / `PDF_MAX_CHARS` / `PDF_MAX_SECONDS` | `2000` / `5000000` / `180` | Pages read, characters kept and seconds spent on one PDF; what was read so far is kept |
 | `PDF_OCR` / `PDF_OCR_MAX_PAGES` / `PDF_OCR_DPI` / `PDF_OCR_LANG` / `PDF_OCR_MAX_SECONDS` | `auto` / `40` / `200` / `ita` / `180` | OCR of a PDF whose text is missing or not legible (a scan, fonts without a Unicode map): `auto` when `pdftoppm` (poppler-utils) and `tesseract` with the language data are installed, `on` requires them, `off` never; pages rendered, resolution, tesseract language, seconds spent on one file |
