@@ -9,6 +9,15 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.62.5] - 2026-12-01
+
+### Fixed
+- The abbreviations with which a document says who approved an act are given as written. A passage of the
+  town plan says the green areas are managed «secondo il Regolamento del verde (delibera C.S. 157 del 10
+  maggio 2006)», and the answer wrote «delibera del Consiglio Comunale n. 157»: the model expanded «C.S.»
+  from memory into something the document does not say. Both prompts now ask to keep «C.S.», «D.G.C.»,
+  «C.C.» and the like as written and to explain them only with a meaning the context gives.
+
 ## [0.62.4] - 2026-12-01
 
 ### Fixed
