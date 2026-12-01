@@ -9,6 +9,18 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.62.7] - 2026-12-01
+
+### Fixed
+- A document republished for a new year with its title reworded is a version of the old one. The notice
+  of the 2026 salary progressions («Avviso … riservata ai dipendenti a tempo indeterminato … anno 2026»)
+  reworded the title of 2025 («… di classificazione del personale, riservata ai dipendenti di ruolo …
+  anno 2025»), so the two were not a series: the older one was not lowered and the newer one was not
+  brought in when the search found only the older. Two titles of a section are now versions of one
+  document when both name the year as an edition («anno 2026», «2024/2026»), have no date and no act
+  number, are not acts, are of different years and share at least 60% of their words; not in a chain.
+  On the production index this joins the notices and the yearly management plans (PEG), and no act.
+
 ## [0.62.6] - 2026-12-01
 
 ### Fixed

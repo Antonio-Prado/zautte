@@ -1261,6 +1261,51 @@ def _series_key(meta: dict) -> tuple[str, str] | None:
     return where, re.sub(r"\s+", " ", _VERSION_STRIP_RE.sub(" ", title.lower())).strip()
 
 
+# The same document republished for a new year sometimes comes back with its title reworded («AVVISO … DI
+# CLASSIFICAZIONE DEL PERSONALE, RISERVATA AI DIPENDENTI DI RUOLO … ANNO 2025», «AVVISO … RISERVATA AI
+# DIPENDENTI A TEMPO INDETERMINATO … ANNO 2026»): two titles of a section are taken as versions of one
+# document when both name the year as an edition («anno 2026», «2024/2026»), carry no date and no act
+# number, are not acts, are of different years and share most of their words. Acts never: two resolutions
+# with similar subjects («variazione al bilancio di previsione 2025/2027 …») are two decisions.
+_EDITION_RE = re.compile(r"\banno\s+20[0-4]\d\b|\b20[0-4]\d\s*[/-]\s*20[0-4]\d\b", re.IGNORECASE)
+_TITLE_DATE_RE = re.compile(
+    r"\b\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(?:19|20)?\d\d\b|\b\d{1,2}°?\s+(?:gennaio|febbraio|marzo|aprile|"
+    r"maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b", re.IGNORECASE)
+_TITLE_NUMBER_RE = re.compile(r"(?:\bn\.|\bn°|\bnum\.|\bnumero)\s*\d", re.IGNORECASE)
+NEAR_TITLE_SIMILARITY = 0.6   # words in common over all the words of the two titles
+
+
+def _edition_document(meta: dict) -> bool:
+    """A document whose title names its year as an edition and that is not an act (see above)."""
+    title = meta.get("title", "")
+    return bool(_EDITION_RE.search(title) and not _TITLE_DATE_RE.search(title)
+                and not _TITLE_NUMBER_RE.search(title)
+                and not is_act_label(meta.get("act", "")) and not act_label(meta.get("text", ""), title))
+
+
+def _near_series(series: dict[tuple[str, str], dict[str, int]],
+                 editions: set[tuple[str, str]]) -> dict[tuple[str, str], list[tuple[str, str]]]:
+    """For each key of `editions`, the other keys of its section whose titles are near enough and whose
+    years are all different: the documents it is a version of. Not transitive: a plan of 2018 near one
+    of 2020, itself near one of 2023, is joined to the second only."""
+    by_section: dict[str, list[tuple[str, str]]] = {}
+    for key in editions:
+        by_section.setdefault(key[0], []).append(key)
+    near: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for keys in by_section.values():
+        words = {k: frozenset(k[1].split()) for k in keys}
+        years = {k: set(series[k].values()) for k in keys}
+        for i, a in enumerate(keys):
+            for b in keys[i + 1:]:
+                if years[a] & years[b]:
+                    continue   # the same year: two documents, not two versions
+                union = words[a] | words[b]
+                if union and len(words[a] & words[b]) / len(union) >= NEAR_TITLE_SIMILARITY:
+                    near.setdefault(a, []).append(b)
+                    near.setdefault(b, []).append(a)
+    return near
+
+
 def _versioned(meta: dict) -> bool:
     """A document that can be one of several yearly versions: a transparency document (not a card),
     or a web page of the sites («2026, censimento permanente della popolazione (annuale)» … «2018, …»).
@@ -1276,6 +1321,7 @@ def _versioned(meta: dict) -> bool:
 def _build_versions(metadata: list[dict]) -> dict[str, tuple[int, int, str]]:
     series: dict[tuple[str, str], dict[str, int]] = {}
     web: set[tuple[str, str]] = set()
+    not_editions: set[tuple[str, str]] = set()
     for meta in metadata:
         if not _versioned(meta):
             continue
@@ -1286,6 +1332,8 @@ def _build_versions(metadata: list[dict]) -> dict[str, tuple[int, int, str]]:
         series.setdefault(key, {})[meta.get("source", "")] = year
         if meta.get("origin") != "amt":
             web.add(key)
+        if not _edition_document(meta):
+            not_editions.add(key)
     out: dict[str, tuple[int, int, str]] = {}
     for key, docs in series.items():
         if len(docs) < 2:
@@ -1296,6 +1344,17 @@ def _build_versions(metadata: list[dict]) -> dict[str, tuple[int, int, str]]:
         latest = docs[latest_source]
         for source, year in docs.items():
             out[source] = (year, latest, latest_source)
+    editions = {k for k in series if k not in not_editions
+                and not (k in web and len(set(series[k].values())) < len(series[k]))}
+    for key, partners in _near_series(series, editions).items():
+        docs = dict(series[key])
+        for other in partners:
+            docs.update(series[other])
+        latest_source = max(docs, key=lambda src: (docs[src], src))
+        latest = docs[latest_source]
+        for source, year in series[key].items():
+            if source not in out or latest > out[source][1]:
+                out[source] = (year, latest, latest_source)
     return out
 
 
