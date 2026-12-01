@@ -9,6 +9,16 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.62.4] - 2026-12-01
+
+### Fixed
+- An act the answer names by number and date is listed under it. «Esiste un piano del verde pubblico e
+  privato?» was answered with two resolutions, «Delibera n. 147 del 12/10/2026» and «Delibera n. 114 del
+  24/10/2026», and no source at all: a source counted as cited only when the answer carried its link or
+  its title, and an act is named the way the label of its passage gives it to the model («atto=Delibera
+  n. 147 del 12/10/2026»), not by its long title. A source that is an act now counts as cited when the
+  answer names its number and date, with the date in figures or with the month in words.
+
 ## [0.62.3] - 2026-11-30
 
 ### Fixed
