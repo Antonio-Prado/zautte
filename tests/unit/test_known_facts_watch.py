@@ -129,16 +129,26 @@ def test_editing_the_fact_closes_the_alert_and_the_page_is_compared_with_what_it
     assert both["opened"] == "2026-12-01" and both["removed"] == ["18 December"] and both["added"] == ["20 December"]
 
 
-def test_a_page_gone_is_reported_once_keeps_its_text_and_may_come_back():
+def test_a_page_gone_twice_in_a_row_is_reported_once_keeps_its_text_and_may_come_back():
     first = watch.check(None, 200, "text", "2026-11-28", _target())
-    gone = watch.check(first, 410, None, "2026-11-29", _target())
-    assert gone["gone_since"] == "2026-11-29" and _kinds(gone) == ["gone"] and gone["text"] == "text"
-    still = watch.check(gone, 404, None, "2026-11-30", _target())
-    assert still["gone_since"] == "2026-11-29" and _kinds(still) == ["gone"]
-    back = watch.check(still, 200, "text", "2026-12-01", _target())
+    once = watch.check(first, 410, None, "2026-11-29", _target())           # not found once: not yet told
+    assert once["gone_since"] is None and _kinds(once) == [] and once["text"] == "text" and once["gone_runs"] == 1
+    gone = watch.check(once, 404, None, "2026-11-30", _target())
+    assert gone["gone_since"] == "2026-11-30" and _kinds(gone) == ["gone"] and gone["text"] == "text"
+    still = watch.check(gone, 404, None, "2026-12-01", _target())
+    assert still["gone_since"] == "2026-11-30" and _kinds(still) == ["gone"]
+    back = watch.check(still, 200, "text", "2026-12-02", _target())
     assert back["gone_since"] is None and _kinds(back) == ["gone", "back"] and back["opened"] is None
-    never_there = watch.check(None, 404, None, "2026-11-28", _target())      # gone at the first reading: told
-    assert never_there["gone_since"] == "2026-11-28"
+    assert "gone_runs" not in back
+    # «not found» once and the page is there the day after: nothing is told, nothing is open
+    there = watch.check(once, 200, "text", "2026-11-30", _target())
+    assert there["gone_since"] is None and _kinds(there) == [] and there["opened"] is None
+    # a reading that fails in between starts the count again
+    failed = watch.check(once, None, None, "2026-11-30", _target(), "ConnectTimeout")
+    again = watch.check(failed, 404, None, "2026-12-01", _target())
+    assert again["gone_since"] is None and again["gone_runs"] == 1
+    never_there = watch.check(watch.check(None, 404, None, "2026-11-28", _target()), 404, None, "2026-11-29", _target())
+    assert never_there["gone_since"] == "2026-11-29"                         # never read: told at the second too
 
 
 def test_a_page_that_cannot_be_read_is_reported_after_three_runs_and_keeps_what_it_had():
@@ -287,7 +297,9 @@ def _state(changed_on="2026-11-30"):
     tax, calendar = watch_targets([TAX, XMAS]).values()
     record = watch.check(None, 200, "Balance by\n16 December", "2026-11-28", tax)
     record = watch.check(record, 200, "Balance by\n18 December", changed_on, tax)
-    gone = watch.check(watch.check(None, 404, None, "2026-11-28", calendar), 404, None, changed_on, calendar)
+    gone = watch.check(None, 404, None, "2026-11-27", calendar)
+    gone = watch.check(gone, 404, None, "2026-11-28", calendar)          # the second reading: gone since then
+    gone = watch.check(gone, 404, None, changed_on, calendar)
     return {"https://example.org/tax": record, "https://example.org/calendar": gone}
 
 

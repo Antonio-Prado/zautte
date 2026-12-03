@@ -9,6 +9,17 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.62.11] - 2026-12-03
+
+### Fixed
+- A page that answers «not found» once is no longer reported as gone. The job that reads again the
+  pages the facts come from recorded a page as gone at the first 404 or 410, and a site answered
+  404 for a page that was there a minute later: the mail of the morning after would have told the
+  keeper of the facts that the source of a fact had been taken off the site. A page is now
+  reported as gone when two readings in a row do not find it (`gone_runs` in its record counts
+  them; a reading that finds the page, or that fails for another reason, starts the count again),
+  so a page really taken off the site is reported one day later.
+
 ## [0.62.10] - 2026-12-03
 
 ### Fixed

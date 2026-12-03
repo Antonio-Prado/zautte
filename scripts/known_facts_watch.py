@@ -7,7 +7,8 @@ said the day it was written, and nobody is told: in one day's check four sources
 to be gone. This job reads every source again, keeps the text it read in KNOWN_FACTS_WATCH_FILE and
 records what happened since the last time:
 
-  - the page is gone (404 or 410);
+  - the page is gone (404 or 410 in two readings in a row: a site may answer «not found» once for a
+    page that is there a minute later);
   - the text of the page changed: the lines added and the lines taken out;
   - the page now has, or no longer has, what a fact asked to look for ("watch" in the fact, see
     api/knownfacts.py: «the programme has not been published yet» → tell when it is);
@@ -77,6 +78,7 @@ RETRY_WAITS = (30, 90)        # seconds waited after a 429 or a 503, then the pa
 ERROR_RETRY_WAIT = 30         # seconds waited after a request the network failed, then one more try
 ERROR_RETRIES_PER_SITE = 5    # such second tries for one site in a run: a site that is down is not waited for
 GONE = (404, 410)
+GONE_BEFORE_ALERT = 2         # readings in a row that find a page gone before it is reported
 FAILS_BEFORE_ALERT = 3        # runs in a row a page may fail before it is reported
 MAX_TEXT = 200_000            # characters of a page kept and compared
 MAX_DIFF_LINES = 12           # lines added, and lines taken out, kept for the report
@@ -145,7 +147,8 @@ def check(previous: dict | None, status: int | None, text: str | None, today: st
     text the facts were last matched with (`ref_*`: the first reading, then the reading before each
     edit of a fact, told by `target["key"]`), whether today's text differs from it and how (`opened`,
     `changed`, `added`, `removed`: one open alert per page, with everything that changed since), the
-    conditions of the facts that hold (`conds`), since when the page is gone, how many readings in a
+    conditions of the facts that hold (`conds`), since when the page is gone (`gone_since`, set at the
+    second reading in a row that does not find it: `gone_runs` counts them), how many readings in a
     row failed. `log` is the recent history, for whoever opens the file. `rule` is the selector the
     text was cut with (`target["rule"]`): a text cut in another way cannot be compared with the old
     one, so that reading starts again as the first did."""
@@ -207,7 +210,8 @@ def check(previous: dict | None, status: int | None, text: str | None, today: st
         if rule:
             record["rule"] = rule
     elif status in GONE:
-        if not prev.get("gone_since"):
+        record["gone_runs"] = int(prev.get("gone_runs") or 0) + 1
+        if not prev.get("gone_since") and record["gone_runs"] >= GONE_BEFORE_ALERT:
             record["gone_since"] = today
             note("gone", status=status)
     else:
