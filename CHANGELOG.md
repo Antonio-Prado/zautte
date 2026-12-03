@@ -9,6 +9,12 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.64.1] - 2026-12-03
+
+### Fixed
+- In the log of the messages of the restricted area the sentence of a fixed reply began with a
+  blank space.
+
 ## [0.64.0] - 2026-12-03
 
 ### Added

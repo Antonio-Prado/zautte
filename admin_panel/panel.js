@@ -606,7 +606,8 @@
       const who = m.notice_by_widget
         ? 'Shown by the widget, in the language of the user. In Italian:'
         : 'The user was shown:';
-      return '<div class="msg-notice"><span class="msg-notice-who">' + who + '</span> '
+      // no space after the label: the box keeps white space, and it would open the sentence
+      return '<div class="msg-notice"><span class="msg-notice-who">' + who + '</span>'
         + _esc(m.notice_text || '') + '</div>';
     }
 
