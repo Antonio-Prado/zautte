@@ -397,8 +397,9 @@ SHADOW_OPENAI = os.getenv("SHADOW_OPENAI", "false").strip().lower() in ("1", "tr
 # emails stay in clear (e.g. "comune.example.it,pec.example.it"). PII_KEEP_PHONE_PREFIXES:
 # national prefixes of the institution's own numbers, digits only, comma-separated, that stay in
 # clear (e.g. "0735794" for the switchboard range 0735 794xxx); a whole number keeps only that
-# number (e.g. the waste or water company the answers point to). The answers quote them and they
-# must stay readable in the logs and in the conversation history.
+# number (e.g. the waste or water company the answers point to). The answers quote them: a question
+# that repeats one must be accepted, and they must stay readable in the conversation history (the
+# log of the answers is not masked).
 PII_REDACTION = os.getenv("PII_REDACTION", "true").strip().lower() in ("1", "true", "yes", "on")
 PII_KEEP_EMAIL_DOMAINS = [
     d.strip().lower().lstrip("@") for d in os.getenv("PII_KEEP_EMAIL_DOMAINS", "").split(",") if d.strip()

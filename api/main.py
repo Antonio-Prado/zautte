@@ -702,13 +702,15 @@ def _log_answer(uid: str, rid: str, text: str, sources: list | None = None,
     (title and link): `sources` those shown under the answer, `retrieved` those of every passage
     given to the model. Only for authenticated users, like usage.jsonl. With
     `partial` the answer was interrupted (error or user gone) and the text
-    is what arrived up to that point. The answer goes through the same masking as the
-    question (institutional addresses kept), in case the model echoed a personal datum the
-    question filters let through.
+    is what arrived up to that point. The text is recorded as it was sent, with no masking
+    (since 0.63.0): whoever checks the answers must read what the user was given. A question with
+    a personal datum the filters recognise is refused or masked before it reaches the model, so
+    what the mask hid here was mostly data of the sources (an office's phone number or address,
+    but also a tax code or a private address quoted from a published act, now kept in clear until
+    the answers expire).
     """
     if not uid or uid == "anon" or not rid:
         return
-    text = redact(text or "")   # what the model may have echoed from the question
     f = _DATA_DIR / "answers.jsonl"
     try:
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -867,7 +869,8 @@ async def feedback(request: Request, req: FeedbackRequest, background_tasks: Bac
         if question:
             entry["question"] = redact(question)[:200]
         if answer:
-            entry["answer_preview"] = _free_text(answer[:100])
+            # the answer log is not masked: the excerpt kept with a feedback still is
+            entry["answer_preview"] = _free_text(redact(answer)[:100])
     elif AUTH_ENABLED:
         raise HTTPException(status_code=400, detail="Identificativo della risposta mancante")
     comment = _free_text(fs.clean_comment(req.comment))
