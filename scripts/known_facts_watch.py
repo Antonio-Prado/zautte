@@ -11,7 +11,9 @@ records what happened since the last time:
   - the text of the page changed: the lines added and the lines taken out;
   - the page now has, or no longer has, what a fact asked to look for ("watch" in the fact, see
     api/knownfacts.py: «the programme has not been published yet» → tell when it is);
-  - the page could not be read for three runs in a row.
+  - the page could not be read for three runs in a row (a request that fails on the network, a
+    timeout or a connection that is not made, is tried once more after half a minute: a site that
+    answers one time in two would otherwise be reported every few days).
 
 It changes no fact: scripts/known_facts_report.py mails what is open to who keeps the facts. A page
 has one open alert, with everything that changed since the facts that come from it were last
@@ -72,6 +74,8 @@ log = logging.getLogger("known_facts_watch")
 
 DELAY_SECONDS = 5.0           # the site answers 429 after some tens of requests in a row
 RETRY_WAITS = (30, 90)        # seconds waited after a 429 or a 503, then the page is asked again
+ERROR_RETRY_WAIT = 30         # seconds waited after a request the network failed, then one more try
+ERROR_RETRIES_PER_SITE = 5    # such second tries for one site in a run: a site that is down is not waited for
 GONE = (404, 410)
 FAILS_BEFORE_ALERT = 3        # runs in a row a page may fail before it is reported
 MAX_TEXT = 200_000            # characters of a page kept and compared
@@ -218,13 +222,16 @@ def check(previous: dict | None, status: int | None, text: str | None, today: st
 def reader(client: httpx.Client, domains: list[str], ignore: list[re.Pattern], delay: float = DELAY_SECONDS,
            sleep=time.sleep, clock=time.monotonic, content: dict[str, str] | None = None):
     """read(url) → (status, text, error), `delay` seconds after the previous request to the same site.
-    `content`: host → selector of the text of its pages."""
+    `content`: host → selector of the text of its pages. A request the network failed (a timeout, a
+    connection not made) is tried once more, ERROR_RETRIES_PER_SITE times a site at most."""
     last: dict[str, float] = {}
+    second_tries: dict[str, int] = {}
     content = content or {}
 
     def read(url: str) -> tuple[int | None, str | None, str]:
         host = urlsplit(url).netloc
-        for wait in (*RETRY_WAITS, None):
+        waits, tried_again = list(RETRY_WAITS), False
+        while True:
             pause = delay - (clock() - last[host]) if host in last else 0
             if pause > 0:
                 sleep(pause)
@@ -232,16 +239,21 @@ def reader(client: httpx.Client, domains: list[str], ignore: list[re.Pattern], d
                 r = get_limited(client, url, domains)
             except Exception as exc:  # noqa: BLE001 - network, policy or size: the page was not read
                 last[host] = clock()
+                if (isinstance(exc, httpx.TransportError) and not tried_again
+                        and second_tries.get(host, 0) < ERROR_RETRIES_PER_SITE):
+                    tried_again = True
+                    second_tries[host] = second_tries.get(host, 0) + 1
+                    sleep(ERROR_RETRY_WAIT)
+                    continue
                 return None, None, f"{type(exc).__name__}: {exc}"
             last[host] = clock()
-            if r.status_code in (429, 503) and wait is not None:
-                sleep(wait)
+            if r.status_code in (429, 503) and waits:
+                sleep(waits.pop(0))
                 continue
             if r.status_code != 200:
                 return r.status_code, None, ""
             return 200, page_text(r.content, r.headers.get("content-type", ""), ignore,
                                   content.get((urlsplit(url).hostname or "").lower(), "")), ""
-        raise AssertionError("unreachable")   # the last round returns
 
     return read
 

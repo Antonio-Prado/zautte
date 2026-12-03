@@ -214,6 +214,55 @@ def test_the_reader_waits_between_two_requests_to_the_same_site(monkeypatch):
     assert status is None and text is None and error.startswith("OSError")
 
 
+def test_a_request_the_network_failed_is_tried_once_more(monkeypatch):
+    class Response:
+        status_code, headers, content = 200, {"content-type": "text/html"}, b"<main>ok</main>"
+
+    calls, sleeps, fail = [], [], [1]
+
+    def flaky(client, url, domains):
+        calls.append(url)
+        if fail[0] > 0:
+            fail[0] -= 1
+            raise watch.httpx.ConnectTimeout("timed out")
+        return Response()
+
+    monkeypatch.setattr(watch, "get_limited", flaky)
+    read = watch.reader(None, [], [], delay=0, sleep=sleeps.append, clock=lambda: 0.0)
+    assert read("https://slow.example/a") == (200, "ok", "")                     # timeout, then it answers
+    assert calls == ["https://slow.example/a"] * 2 and sleeps == [watch.ERROR_RETRY_WAIT]
+    fail[0] = 2
+    status, text, error = read("https://slow.example/b")                         # twice: not read
+    assert (status, text) == (None, None) and error.startswith("ConnectTimeout") and len(calls) == 4
+    # a site that is down is not waited for at every page: a few second tries a run, then one request a page
+    fail[0] = 10 ** 6
+    for n in range(10):
+        assert read(f"https://slow.example/{n}")[0] is None
+    assert len(calls) == 4 + 10 + (watch.ERROR_RETRIES_PER_SITE - 2)
+    assert sleeps == [watch.ERROR_RETRY_WAIT] * watch.ERROR_RETRIES_PER_SITE
+    # another site has its own second tries
+    fail[0] = 1
+    assert read("https://other.example/")[0] == 200 and len(sleeps) == watch.ERROR_RETRIES_PER_SITE + 1
+
+
+def test_a_refusal_is_waited_twice_and_what_is_not_the_network_is_not_tried_again(monkeypatch):
+    class Busy:
+        status_code, headers, content = 429, {}, b""
+
+    calls, sleeps = [], []
+    monkeypatch.setattr(watch, "get_limited", lambda client, url, domains: calls.append(url) or Busy())
+    read = watch.reader(None, [], [], delay=0, sleep=sleeps.append, clock=lambda: 0.0)
+    assert read("https://busy.example/") == (429, None, "") and len(calls) == 3 and sleeps == list(watch.RETRY_WAITS)
+
+    def refused(client, url, domains):
+        calls.append(url)
+        raise ValueError("host not allowed")
+
+    monkeypatch.setattr(watch, "get_limited", refused)
+    calls.clear(), sleeps.clear()
+    assert read("https://policy.example/")[2].startswith("ValueError") and len(calls) == 1 and sleeps == []
+
+
 def test_the_reader_cuts_the_pages_of_a_site_with_its_selector(monkeypatch):
     class Response:
         status_code, headers, content = 200, {"content-type": "text/html"}, NEWS

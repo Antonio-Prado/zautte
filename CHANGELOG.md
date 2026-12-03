@@ -9,6 +9,18 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.62.10] - 2026-12-03
+
+### Fixed
+- A site that answers one time in two is no longer reported as not readable every few days. The job
+  that reads again the pages the facts come from asked each page once: a request that timed out
+  counted as a failed reading, and three in a row put the page in the mail, also when the page was
+  there and the same request answered in half a second a moment later. A request that fails on
+  the network (a timeout, a connection that is not made) is now tried once more after half a
+  minute, at most five times a site in a run, so that a site that is really down does not hold the
+  job. The answers 429 and 503 are waited for as before, and what is not the network (the address
+  outside the crawl's policy, a page too large) is not tried again.
+
 ## [0.62.9] - 2026-12-03
 
 ### Fixed
