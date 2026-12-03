@@ -9,6 +9,21 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.63.1] - 2026-12-03
+
+### Fixed
+- In a follow-up question the model no longer finds a placeholder where it had given a phone
+  number or an email address. The conversation memory kept the answers masked like the
+  questions (since 0.7.33), so a number that was not in `PII_KEEP_PHONE_PREFIXES` came back to
+  the model as `[telefono]`: asked about «the mobile number you gave me», it did not know which
+  one it was, and if it wrote the number again from memory the check on phone numbers could
+  replace it with «(numero non presente nelle fonti)». The memory now keeps each answer as it
+  was sent to the user; the questions stay masked. What goes back to the model provider, and
+  to the provider of the second model when `SHADOW_OPENAI` is on, is the text the answer was
+  made of: a personal datum the answer quoted from a source, or one of the user that the
+  question filters did not recognise and the model repeated, is no longer masked there. The
+  memory lives two hours at most and is never written to disk, as before.
+
 ## [0.63.0] - 2026-12-03
 
 ### Changed
