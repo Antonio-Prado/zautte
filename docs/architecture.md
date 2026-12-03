@@ -37,7 +37,7 @@ How the pieces fit together, the technology stack and the repository layout.
                       Ollama)
 ```
 
-The API stores no conversations on disk: the last 3 turns of each conversation (at most 5000 conversations, two hours, api/conversations.py) live only in the API's memory, and the widget holds just the conversation id. Single questions are still logged, after personal-data masking, in `data/usage.jsonl` (logged-in users only), `data/gaps.jsonl` and `data/feedback.jsonl`, and the answers given in `data/answers.jsonl` (logged-in users only), subject to the `RETENTION_*` periods and with an id (`rid`) that lets `scripts/forget.py` delete them on request; `data/stats.json` also keeps the 100 most frequent questions, outside those periods. The API log records only the question id (see [Privacy and Security](privacy-and-security.md)).
+The API stores no conversations on disk: the last 3 turns of each conversation (at most 5000 conversations, two hours, api/conversations.py) live only in the API's memory, and the widget holds just the conversation id. Single questions are still logged, after personal-data masking, in `data/usage.jsonl` (logged-in users only), `data/gaps.jsonl` and `data/feedback.jsonl`, and the answers given, as they were sent, in `data/answers.jsonl` (logged-in users only), subject to the `RETENTION_*` periods and with an id (`rid`) that lets `scripts/forget.py` delete them on request; `data/stats.json` also keeps the 100 most frequent questions, outside those periods. The API log records only the question id (see [Privacy and Security](privacy-and-security.md)).
 
 ## Processes, accounts and ports
 

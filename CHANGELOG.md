@@ -9,6 +9,22 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-03
+
+### Changed
+- The log of the answers (`data/answers.jsonl`, the «messages» of the restricted area) records
+  each answer as it was sent to the user, with no masking. Since 0.7.33 the answer went through
+  the masking of the questions before it was recorded, so a phone number or an email address the
+  answer took from the sources was shown as `[telefono]` or `[email]` unless it was listed in
+  `PII_KEEP_PHONE_PREFIXES` or `PII_KEEP_EMAIL_DOMAINS`, and whoever checked the answers could
+  not read the number the user had been given. A personal datum an answer quotes from a source
+  (a tax code in a published act, for example), or one of the user that the question filters did
+  not recognise and the model repeated, is now kept in clear until the answers expire
+  (`RETENTION_USAGE_TEXT_DAYS`). Answers recorded before this version stay as they were
+  recorded. Nothing else changes: the conversation memory sent back to the model provider, the
+  log of the second model (`shadow.jsonl`) and the answer excerpt kept with a feedback are
+  masked as before.
+
 ## [0.62.11] - 2026-12-03
 
 ### Fixed

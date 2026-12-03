@@ -11,8 +11,9 @@ Masked: tax code (codice fiscale), IBAN (with check-digit verification), payment
 card numbers (with Luhn verification), email addresses (except those of the
 institutional domains in PII_KEEP_EMAIL_DOMAINS) and Italian phone numbers (except
 those that start with one of the institutional prefixes in PII_KEEP_PHONE_PREFIXES,
-e.g. the municipality's switchboard range, so that the numbers the answers give out stay
-readable in the logs and in the conversation history).
+e.g. the municipality's switchboard range, so that a question that quotes one is accepted and
+the numbers the answers give out stay readable in the conversation history; the log of the
+answers, data/answers.jsonl, is not masked at all).
 Names, home addresses and other free-form data cannot be recognised
 reliably and remain: the notice in the widget is still necessary.
 
