@@ -210,8 +210,10 @@ OFFICE_HEADS: dict = {}
 # "keywords": [...], "require_any": [...]}; without "source_contains" the job does nothing
 COUNCIL_VOTES: dict = {}
 # The pages the known facts come from, read again every day (scripts/known_facts_watch.py): "facts_watch" key of
-# crawl_extra.json → {"ignore_lines": ["^Numero accessi"], "delay": 5}: regexes of the lines of a page that change
-# by themselves (a counter of visits, a clock) and the seconds between two requests to the same site
+# crawl_extra.json → {"ignore_lines": ["^Numero accessi"], "content": {"news.example.org": ".entry-content"},
+# "delay": 5}: regexes of the lines of a page that change by themselves (a counter of visits, a clock), for a site
+# whose pages carry more than the article (a column of latest news) the CSS selector of what to compare, and the
+# seconds between two requests to the same site
 FACTS_WATCH: dict = {}
 
 # Site-specific overrides — loaded from config/crawl_extra.json if present.
