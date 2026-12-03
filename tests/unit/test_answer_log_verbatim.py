@@ -1,6 +1,6 @@
 """The log of the answers records what the user was sent, with no masking: the restricted area
-must show the phone number and the address the user was given, not a placeholder. The excerpt
-kept with a feedback and the conversation memory are still masked."""
+must show the phone number and the address the user was given, not a placeholder. The conversation
+memory keeps the same text; the excerpt kept with a feedback is still masked."""
 import asyncio
 import json
 
@@ -36,10 +36,21 @@ def test_the_restricted_area_reads_the_same_text(tmp_path, monkeypatch):
     assert d["messages"][0]["a"] == ANSWER
 
 
-def test_the_conversation_memory_is_still_masked(monkeypatch):
+def test_the_conversation_memory_keeps_the_same_text(monkeypatch):
     _keep_only_the_institution(monkeypatch)
     conversations.add_turn("u-verbatim", "c1", "domanda", ANSWER)
     _, history = conversations.resolve("u-verbatim", "c1")
     conversations.forget("u-verbatim")
-    assert "331 2607698" not in history[-1]["content"]
-    assert "0735 794550" in history[-1]["content"]
+    assert history[-1] == {"role": "assistant", "content": ANSWER}
+
+
+def test_a_number_given_in_the_previous_turn_is_known_to_the_phone_check(monkeypatch):
+    # the check on phone numbers accepts what is in the conversation: a masked memory made it
+    # replace a number the model repeated from its own previous answer
+    from api import rag
+    _keep_only_the_institution(monkeypatch)
+    conversations.add_turn("u-verbatim", "c2", "domanda", ANSWER)
+    _, history = conversations.resolve("u-verbatim", "c2")
+    conversations.forget("u-verbatim")
+    given = rag.phone_digits_given(history + [{"role": "user", "content": "ha WhatsApp?"}])
+    assert rag.guard_phones("Il cellulare 331 2607698 è attivo.", given) == "Il cellulare 331 2607698 è attivo."

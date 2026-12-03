@@ -59,8 +59,10 @@ def test_notification_subject_carries_neither_name_nor_question():
     assert "TARI" not in subject
 
 
-def test_conversation_memory_keeps_a_masked_answer():
+def test_conversation_memory_keeps_the_answer_as_it_was_sent():
+    # since 0.63.1: the model finds in the next turns what it told the user
     conversations._store.clear()
-    conversations.add_turn("u", "c", "domanda", "Il tuo codice RSSMRA80A01H501Z è registrato")
-    turns = conversations.history("u", "c") if hasattr(conversations, "history") else conversations._store[("u", "c")][1]
-    assert "RSSMRA80A01H501Z" not in json.dumps(turns)
+    conversations.add_turn("u", "c", "domanda", "Servizio Tributi: 331 2607698, info@example.org")
+    turns = conversations._store[("u", "c")][1]
+    assert turns[-1] == {"role": "assistant", "content": "Servizio Tributi: 331 2607698, info@example.org"}
+    conversations._store.clear()

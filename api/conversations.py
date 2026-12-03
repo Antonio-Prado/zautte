@@ -6,6 +6,8 @@ question, so nothing proved that a message with the role "assistant" had been
 written by the assistant. Now the server remembers the turns itself: the browser
 only holds the conversation id (`cid`) that the server gave it.
 
+The question is kept as it reached the model (masked), the answer as it was sent to the user.
+
 In memory only: a restart or two hours without a question end the conversation
 (the next question just has no context). Each conversation belongs to one user.
 """
@@ -45,10 +47,10 @@ def add_turn(uid: str, cid: str, question: str, answer: str) -> None:
     """Remembers a completed turn."""
     now = time.time()
     messages = list(_store.get((uid, cid), (0, []))[1])
-    from api.pii import redact
-    # the answer is masked before it is sent back to the provider in the next turns
+    # the answer as it was sent (since 0.63.1): the model must find in the next turns what it
+    # told the user, a phone number included, and it is the provider's own text that goes back
     messages += [{"role": "user", "content": question[:MAX_CHARS]},
-                 {"role": "assistant", "content": redact(answer)[:MAX_CHARS]}]
+                 {"role": "assistant", "content": answer[:MAX_CHARS]}]
     _store[(uid, cid)] = (now, messages[-MAX_MESSAGES:])
     _store.move_to_end((uid, cid))
     _expire(now)
