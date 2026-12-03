@@ -382,7 +382,7 @@ Measures recommended for the machine that runs Zautte (the real addresses and ne
 - **sysctl** (`/etc/sysctl.conf`), as bsdinstall's hardening options: `security.bsd.unprivileged_read_msgbuf=0`, `security.bsd.unprivileged_proc_debug=0`, `security.bsd.hardlink_check_uid=1`, `security.bsd.hardlink_check_gid=1`, `kern.randompid=1` (reading it back returns the random modulus, not 1), `net.inet.tcp.blackhole=2`, `net.inet.udp.blackhole=1`, `net.inet.ip.random_id=1`, `net.inet.icmp.drop_redirect=1`, `net.inet6.icmp6.rediraccept=0`. `security.bsd.see_other_uids` stays at 1 so the API and sync processes can be checked without root.
 - **NTP**: `ntpd_enable=YES`, `ntpd_sync_on_start=YES`.
 - **Single-user mode** asking for the root password (`console … insecure` in `/etc/ttys`).
-- **Permissions**: `data/` and the backup directory `750`, files with questions and users (`users.json`, `usage.jsonl`, `answers.jsonl`, `feedback.jsonl`, …) `640`, every copy of `.env` `600`, no old `.env` copies under the application directory.
+- **Permissions**: `data/` and the backup directory `750`, files with questions and users (`users.json`, `usage.jsonl`, `answers.jsonl`, `notices.jsonl`, `feedback.jsonl`, …) `640`, every copy of `.env` `600`, no old `.env` copies under the application directory.
 - **API**: `/docs` and `/openapi.json` off (`API_DOCS=false`, the default).
 - **Privileges and SSH**: run the service and the syncs with the least privileges that work, keep the code and the scripts that a privileged account runs owned by that account, and prefer SSH keys to passwords.
 
@@ -429,7 +429,7 @@ The same reports are in the restricted admin area, with a "Resolve" button (`POS
 
 ### Deleting questions on request
 
-When someone asks for their questions to be deleted, `scripts/forget.py` removes them from `usage.jsonl`, `answers.jsonl`, `shadow.jsonl`, `gaps.jsonl`, `feedback.jsonl` and the "resolved" marks, and from the memory of the running API (most-frequent-questions counter saved in `stats.json`, response cache), with no restart:
+When someone asks for their questions to be deleted, `scripts/forget.py` removes them from `usage.jsonl`, `answers.jsonl`, `shadow.jsonl`, `notices.jsonl`, `gaps.jsonl`, `feedback.jsonl` and the "resolved" marks, and from the memory of the running API (most-frequent-questions counter saved in `stats.json`, response cache), with no restart:
 
 ```sh
 cd /opt/chatbot

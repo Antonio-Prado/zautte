@@ -9,6 +9,26 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-03
+
+### Added
+- The log of the messages of the restricted area shows the fixed replies too. A question can
+  end without an answer of the model: it contained personal data and was refused, the service
+  was under maintenance, the user had reached the daily limit, another answer was still being
+  written, or an error stopped it. The user read a fixed sentence and the log showed nothing,
+  or an «answer interrupted» with no text. These replies are now recorded in
+  `data/notices.jsonl` (time, user, question id, kind) and `GET /usage/messages` returns them
+  with the other messages, each with the sentence the user was shown (`notice`, `notice_text`,
+  `notice_by_widget`). Logged-in users only, like the other logs.
+- The text of a question refused for personal data is still never recorded, not even masked:
+  its line says only that the user was shown the refusal at that time. The other notices keep
+  the question, masked like every question.
+- The file expires with the answers (`RETENTION_USAGE_TEXT_DAYS`), is removed by the deletion
+  on request, and is separate from `usage.jsonl`, so a refusal does not count against the daily
+  limit when the counters are rebuilt after a restart. A client that retries a refused request
+  does not fill it: the same question refused again for the same reason adds no line for 30
+  seconds, and no user adds more than 100 lines a day.
+
 ## [0.63.1] - 2026-12-03
 
 ### Fixed

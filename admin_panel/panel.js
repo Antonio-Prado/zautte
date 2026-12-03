@@ -576,7 +576,7 @@
       return _msg.items.filter(m => {
         if (uid && m.uid !== uid) return false;
         if (!words.length) return true;
-        const hay = [m.q, m.a, m.name, m.rid].join(' ').toLowerCase();
+        const hay = [m.q, m.a, m.notice_text, m.name, m.rid].join(' ').toLowerCase();
         return words.every(w => hay.includes(w));
       });
     }
@@ -594,14 +594,41 @@
       return isNaN(dt) ? day : dt.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
     }
 
+    // Since 0.64.0: the fixed reply a user was shown in place of an answer, or after an answer
+    // that stopped (GET /usage/messages: notice, notice_text, notice_by_widget)
+    const _NOTICE_LABEL = {
+      blocked: 'refused: personal data', maintenance: 'maintenance notice',
+      daily_limit: 'daily limit reached', busy: 'busy notice', error: 'error notice',
+    };
+
+    function _noticeHtml(m) {
+      if (!m.notice) return '';
+      const who = m.notice_by_widget
+        ? 'Shown by the widget, in the language of the user. In Italian:'
+        : 'The user was shown:';
+      return '<div class="msg-notice"><span class="msg-notice-who">' + who + '</span> '
+        + _esc(m.notice_text || '') + '</div>';
+    }
+
     function _msgCard(m, open) {
       const key = _msgKey(m);
       const fresh = _msgFresh.has(key);
       const meta = '<span class="msg-meta">' + _esc((m.ts || '').slice(11, 16)) + ' · ' + _esc(m.name || m.uid || '—')
         + (fresh ? ' <span class="msg-new">new</span>' : '')
-        + (m.partial ? ' · <span class="msg-partial">answer interrupted</span>' : '') + '</span>';
-      const q = '<span class="msg-q">' + _esc(m.q) + '</span>';
+        + (m.partial ? ' · <span class="msg-partial">answer interrupted</span>' : '')
+        + (m.notice ? ' · <span class="msg-partial">' + _esc(_NOTICE_LABEL[m.notice] || m.notice) + '</span>' : '')
+        + '</span>';
+      // the text of a refused question is never recorded
+      const q = (m.notice === 'blocked' && !m.q)
+        ? '<span class="msg-q msg-noq">question not recorded: it contained personal data</span>'
+        : '<span class="msg-q">' + _esc(m.q) + '</span>';
       const cls = 'msg-card' + (fresh ? ' fresh' : '');
+      if (typeof m.a !== 'string' && m.notice) {
+        return '<details class="' + cls + '" data-key="' + _esc(key) + '"' + (open.has(key) ? ' open' : '') + '>'
+          + '<summary>' + meta + q + '</summary>' + _noticeHtml(m)
+          + (m.rid ? '<div class="msg-foot">rid ' + _esc(m.rid) + '</div>' : '')
+          + '</details>';
+      }
       // Since 07/10/2026 the answer is recorded too (answers.jsonl): the question opens it
       if (typeof m.a !== 'string') return '<div class="' + cls + ' plain" data-key="' + _esc(key) + '">' + meta + q + '</div>';
       const src = (m.sources || []).map(s => {
@@ -611,6 +638,7 @@
       return '<details class="' + cls + '" data-key="' + _esc(key) + '"' + (open.has(key) ? ' open' : '') + '>'
         + '<summary>' + meta + q + '</summary>'
         + '<div class="msg-answer-text">' + _answerHtml(m.a) + '</div>'
+        + _noticeHtml(m)
         + (src ? '<ul class="msg-sources">' + src + '</ul>' : '')
         + (m.rid ? '<div class="msg-foot">rid ' + _esc(m.rid) + '</div>' : '')
         + '</details>';
@@ -631,7 +659,7 @@
       const list = _filteredMessages();
       const shown = list.slice(0, _msg.shown);
       // a refresh that changes nothing leaves the page alone (scroll position, open answers)
-      const sig = shown.map(m => _msgKey(m) + ':' + (typeof m.a === 'string' ? m.a.length : '-') + (_msgFresh.has(_msgKey(m)) ? '*' : '')).join(',') + '#' + _msg.total;
+      const sig = shown.map(m => _msgKey(m) + ':' + (typeof m.a === 'string' ? m.a.length : '-') + (m.notice || '') + (_msgFresh.has(_msgKey(m)) ? '*' : '')).join(',') + '#' + _msg.total;
       if (fromRefresh && sig === _msg.sig) return;
       _msg.sig = sig;
       const open = new Set(Array.from(body.querySelectorAll('details[open]')).map(d => d.dataset.key));

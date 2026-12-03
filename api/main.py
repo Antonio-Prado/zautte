@@ -33,7 +33,18 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from api import applications, auth, conversations, csp, llm_gate, maintenance, quota, shadow, survey
+from api import (
+    applications,
+    auth,
+    conversations,
+    csp,
+    llm_gate,
+    maintenance,
+    notices,
+    quota,
+    shadow,
+    survey,
+)
 from api.admin_guard import check_admin_key
 from api.aio import to_thread_uncancellable
 from api.applications import ApplyRequest
@@ -152,13 +163,14 @@ async def lifespan(app: FastAPI):
         APPLICATIONS_FILE,
         FEEDBACK_FILE,
         GAPS_FILE,
+        NOTICES_FILE,
         RESOLVED_FILE,
         SHADOW_FILE,
         USAGE_FILE,
     )
     from config.settings import USERS_FILE
     for problem in await asyncio.to_thread(
-            ensure_private, [USAGE_FILE, ANSWERS_FILE, SHADOW_FILE, GAPS_FILE, FEEDBACK_FILE, RESOLVED_FILE, APPLICATIONS_FILE,
+            ensure_private, [USAGE_FILE, ANSWERS_FILE, SHADOW_FILE, NOTICES_FILE, GAPS_FILE, FEEDBACK_FILE, RESOLVED_FILE, APPLICATIONS_FILE,
                              USERS_FILE, USERS_FILE.parent / "revoked_tokens.json",
                              USERS_FILE.parent / "stats.json", survey.ANSWERS_FILE, survey.RESPONDENTS_FILE]):
         log.error("Data file: %s", problem)
@@ -549,6 +561,15 @@ def _new_rid() -> str:
     """Identifier of a question: the same in usage.jsonl, gaps.jsonl,
     feedback.jsonl and the API log (see api/datalog.py)."""
     return secrets.token_hex(6)
+
+
+async def _notice(user: dict, kind: str, question: str = "", rid: str | None = None,
+                  limit: int = 0) -> None:
+    """Records the fixed reply the user is shown in place of an answer (api/notices.py), so that
+    the log of the messages of the restricted area shows it. Never the text of a refused
+    question."""
+    await to_thread_uncancellable(notices.record, user.get("uid"), rid or _new_rid(), kind,
+                                  question, limit, _DATA_DIR / "notices.jsonl")
 
 
 # ---------------------------------------------------------------------------
@@ -1253,6 +1274,12 @@ async def usage_messages(limit: int = 300, offset: int = 0, retrieved: bool = Tr
     that `a` is missing). Older entries (recorded before the question text
     was introduced) are ignored.
 
+    Since 0.64.0 the log also carries the fixed replies a user was shown in place of an answer
+    (data/notices.jsonl): `notice` is the kind (`blocked`, `maintenance`, `daily_limit`, `busy`,
+    `error`), `notice_text` the sentence in Italian, `notice_by_widget` says that the sentence is
+    written by the widget, in the language of the user. A refused question (`blocked`) has an
+    empty `q`: its text is never recorded.
+
     Most recent first: `offset` skips that many messages, so a page reads the next
     `limit` ones. `retrieved=false` leaves out the passages given to the model (about
     half of the payload), which the panel never shows.
@@ -1276,8 +1303,14 @@ async def usage_messages(limit: int = 300, offset: int = 0, retrieved: bool = Tr
     answers = (await asyncio.to_thread(_read_jsonl, answers_file)
                if answers_file.exists() else [])
     by_rid = {a.get("rid"): a for a in answers if a.get("rid")}
+    # Since 0.64.0: the fixed replies shown in place of an answer (api/notices.py)
+    notices_file = _DATA_DIR / "notices.jsonl"
+    notice_rows = (await asyncio.to_thread(_read_jsonl, notices_file)
+                   if notices_file.exists() else [])
+    notice_by_rid = {n.get("rid"): n for n in notice_rows if n.get("rid")}
     tests = _test_uids()
     msgs: list[dict] = []
+    logged_rids: set[str] = set()
     for e in entries:
         if "q" not in e:  # old entries without the question text
             continue
@@ -1301,7 +1334,23 @@ async def usage_messages(limit: int = 300, offset: int = 0, retrieved: bool = Tr
                 m["retrieved"] = a["retrieved"]
             if a.get("partial"):
                 m["partial"] = True
+        n = notice_by_rid.get(e.get("rid"))
+        if n:   # the answer stopped with a fixed sentence (maintenance, error)
+            m.update(notices.message(n))
+            logged_rids.add(e["rid"])
         msgs.append(m)
+
+    extra = [n for n in notice_rows if n.get("rid") not in logged_rids]
+    for n in extra:   # a question that got no answer at all: refused, over the limit, ...
+        uid = n.get("uid", "")
+        m = {"ts": n.get("ts", ""), "uid": uid, "name": names.get(uid, uid), "q": n.get("q", ""),
+             "lang": None, "response_ms": None, "rid": n.get("rid", ""), **notices.message(n)}
+        if uid in tests:
+            m["test"] = True
+        msgs.append(m)
+    if extra:   # each file is in order of time: put the two together (stable for equal times)
+        floor = datetime.datetime.min.replace(tzinfo=datetime.UTC)
+        msgs.sort(key=lambda m: _parse_ts(m["ts"]) or floor)
 
     total = len(msgs)
     msgs.reverse()  # most recent first
@@ -1444,7 +1493,7 @@ async def usage_forget(req: ForgetRequest, _: None = Security(require_admin)):
 
     Selection: `rids`, or `uid` with `last` (the last N), `all` (all of them, with
     their feedback) or `ts` (exact timestamps of the usage.jsonl entries).
-    Removes the entries from usage.jsonl, answers.jsonl, gaps.jsonl, feedback.jsonl and
+    Removes the entries from usage.jsonl, answers.jsonl, notices.jsonl, gaps.jsonl, feedback.jsonl and
     the «risolto» marks, then from the process memory: counter of the most
     frequent questions (ends up in stats.json) and answer cache. The API log
     contains only the identifier, not the text. With `dry_run` it only returns
@@ -1471,8 +1520,9 @@ async def usage_forget(req: ForgetRequest, _: None = Security(require_admin)):
         if req.uid and req.all:   # every question of the user: their usage records go too
             memory += forget_usage_of({req.uid})
         log.info("Deletion on request: questions %d, usage entries removed %d, answers %d, "
-                 "gaps %d, feedback %d, from memory %d", len(result["questions"]),
-                 result["usage"], result["answers"], result["gaps"], result["feedback"], memory)
+                 "fixed replies %d, gaps %d, feedback %d, from memory %d", len(result["questions"]),
+                 result["usage"], result["answers"], result["notices"], result["gaps"],
+                 result["feedback"], memory)
     return {**result, "memory": memory, "dry_run": req.dry_run}
 
 
@@ -1560,21 +1610,28 @@ async def chat(request: Request, req: ChatRequest,
     import time as _time
     blocked = _blocked_for_pii(req.question)
     if blocked:
+        await _notice(user, "blocked", rid=blocked)
         return {"answer": BLOCK_MESSAGE, "sources": [], "language": "it",
                 "rid": blocked, "blocked": True}
     if maintenance.active():
+        await _notice(user, "maintenance", req.question)
         raise _maintenance_error()
-    slot = _take_slot(request, user)
+    try:
+        slot = _take_slot(request, user)
+    except HTTPException:
+        await _notice(user, "busy", req.question)
+        raise
     try:
         key = _take_question(request, user)
     except HTTPException:
         llm_gate.release(slot)
+        await _notice(user, "daily_limit", req.question, limit=DAILY_QUESTION_LIMIT)
         raise
+    rid = _new_rid()
     try:
         # Recognisable personal data masked before the model and the logs
         question = redact(req.question)
         cid, history = conversations.resolve(user.get("uid", ""), req.cid)
-        rid = _new_rid()
         _t0 = _time.monotonic()
         result = await answer(question, stream=False, history=history,
                               uid=user.get("uid"), rid=rid)
@@ -1593,8 +1650,10 @@ async def chat(request: Request, req: ChatRequest,
         reason = maintenance.classify(e)
         if reason:
             maintenance.activate(reason, e)
+            await _notice(user, "maintenance", req.question, rid=rid)
             raise _maintenance_error() from e
         log.exception("Error in /chat")
+        await _notice(user, "error", req.question, rid=rid)
         raise HTTPException(status_code=500, detail="Errore interno del server") from e
     finally:
         llm_gate.release(slot)
@@ -1614,6 +1673,8 @@ async def chat_stream(request: Request, req: ChatRequest,
     """
     blocked = _blocked_for_pii(req.question)
     if blocked:
+        await _notice(user, "blocked", rid=blocked)
+
         async def _blocked_stream():
             yield f"data: {json.dumps({'token': BLOCK_MESSAGE}, ensure_ascii=False)}\n\n"
             yield f"data: {json.dumps({'sources': [], 'rid': blocked, 'language': 'it', 'blocked': True})}\n\n"
@@ -1621,18 +1682,24 @@ async def chat_stream(request: Request, req: ChatRequest,
         return StreamingResponse(_blocked_stream(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
     if maintenance.active():
+        await _notice(user, "maintenance", req.question)
         raise _maintenance_error()
-    slot = _take_slot(request, user)
+    try:
+        slot = _take_slot(request, user)
+    except HTTPException:
+        await _notice(user, "busy", req.question)
+        raise
     try:
         key = _take_question(request, user)
     except HTTPException:
         llm_gate.release(slot)
+        await _notice(user, "daily_limit", req.question, limit=DAILY_QUESTION_LIMIT)
         raise
+    rid = _new_rid()
     try:
         # Recognisable personal data masked before the model and the logs
         question = redact(req.question)
         cid, history = conversations.resolve(user.get("uid", ""), req.cid)
-        rid = _new_rid()
         generator, sources, language, hosts = await answer(question, stream=True, history=history,
                                                     uid=user.get("uid"), rid=rid)
         await asyncio.to_thread(_log_usage, user.get("uid"), question, language, rid=rid)
@@ -1646,8 +1713,10 @@ async def chat_stream(request: Request, req: ChatRequest,
         reason = maintenance.classify(e)
         if reason:
             maintenance.activate(reason, e)
+            await _notice(user, "maintenance", req.question, rid=rid)
             raise _maintenance_error() from e
         log.exception("Error in /chat/stream")
+        await _notice(user, "error", req.question, rid=rid)
         raise HTTPException(status_code=500, detail="Errore interno del server") from e
 
     async def event_stream():
@@ -1671,6 +1740,10 @@ async def chat_stream(request: Request, req: ChatRequest,
             except Exception as exc:
                 quota.give_back(key)
                 reason = maintenance.classify(exc)
+                # the sentence the user reads after what was written so far: the question is
+                # already in usage.jsonl, the notice joins it by rid. Before the event that ends
+                # the stream: the response generator cancels this task right after it.
+                await _notice(user, "maintenance" if reason else "error", rid=rid)
                 if reason:
                     maintenance.activate(reason, exc)
                     await queue.put(("maintenance", None))

@@ -12,7 +12,7 @@ Usage (on the server, from the project directory; ADMIN_API_KEY is needed in .en
 
 It goes through POST /usage/forget of the running API: it shows the questions found
 and, after confirmation, removes them from the files and from the process memory. The rid of a question is read in the API log (/var/log/chatbot.log), which
-does not contain the text, and in usage.jsonl, answers.jsonl, shadow.jsonl, gaps.jsonl and feedback.jsonl.
+does not contain the text, and in usage.jsonl, answers.jsonl, shadow.jsonl, notices.jsonl, gaps.jsonl and feedback.jsonl.
 
 Left out: the notification email of a report already sent and, for the
 questions that reached the model, the copy kept by the provider (Anthropic: 30
@@ -91,7 +91,7 @@ def main() -> None:
     with httpx.Client(timeout=30) as client:
         preview = _forget(client, args.api, {**selection, "dry_run": True})
         questions = preview["questions"]
-        if not questions and not preview["feedback"]:
+        if not questions and not preview["feedback"] and not preview.get("notices"):
             print("No questions found.")
             return
         print(f"Questions found: {len(questions)}")
@@ -99,6 +99,7 @@ def main() -> None:
             text = (q.get("q") or "(testo già scaduto)").replace("\n", " ")
             print(f"  {q.get('ts', '')[:19].replace('T', ' ')}  [{q.get('rid') or 'no rid'}]  {text[:100]}")
         print(f"To remove: {preview['usage']} usage entries, {preview.get('answers', 0)} answers, "
+              f"{preview.get('notices', 0)} fixed replies, "
               f"{preview['gaps']} lacune, {preview['feedback']} feedback, "
               f"{preview['resolved']} marcature «risolto»")
         if args.dry_run:
@@ -118,7 +119,8 @@ def main() -> None:
                 fixed.update(uid=selection["uid"], ts=legacy_ts)
 
         r = _forget(client, args.api, fixed)
-        print(f"Removed {r['usage']} usage entries, {r.get('answers', 0)} answers, {r['gaps']} gaps, "
+        print(f"Removed {r['usage']} usage entries, {r.get('answers', 0)} answers, "
+              f"{r.get('notices', 0)} fixed replies, {r['gaps']} gaps, "
               f"{r['feedback']} feedback, {r['resolved']} 'resolved' marks, "
               f"{r['memory']} from memory")
 

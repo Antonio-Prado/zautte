@@ -6,6 +6,7 @@ Applies the retention periods to the logs containing user data (data/).
   answers.jsonl   → deletes answers older than RETENTION_USAGE_TEXT_DAYS
                     (same expiry as the question text)
   shadow.jsonl    → the same, for the answers of the model under comparison
+  notices.jsonl   → the same, for the fixed replies shown in place of an answer
   gaps.jsonl      → deletes entries older than RETENTION_GAPS_DAYS
   feedback.jsonl  → deletes entries older than RETENTION_FEEDBACK_DAYS
                     (and the related "risolto" marks in resolved_negative.json)
@@ -32,6 +33,7 @@ from api.datalog import (
     APPLICATIONS_FILE,
     FEEDBACK_FILE,
     GAPS_FILE,
+    NOTICES_FILE,
     SHADOW_FILE,
     USAGE_FILE,
     drop_resolved,
@@ -90,6 +92,15 @@ def purge_shadow(dry_run: bool) -> int:
     """Shadow answers are answers to users' questions: same expiry as answers.jsonl."""
     cut = _cutoff(RETENTION_USAGE_TEXT_DAYS)
     removed, _ = rewrite_jsonl(SHADOW_FILE, lambda e: None if _older(e.get("ts", ""), cut) else e,
+                               dry_run)
+    return removed
+
+
+def purge_notices(dry_run: bool) -> int:
+    """A fixed reply is what a user was shown, with the question it replied to: same expiry as
+    answers.jsonl."""
+    cut = _cutoff(RETENTION_USAGE_TEXT_DAYS)
+    removed, _ = rewrite_jsonl(NOTICES_FILE, lambda e: None if _older(e.get("ts", ""), cut) else e,
                                dry_run)
     return removed
 
@@ -159,6 +170,7 @@ def main() -> None:
     u_removed, u_stripped = purge_usage(args.dry_run)
     a_removed = purge_answers(args.dry_run)
     s_removed = purge_shadow(args.dry_run)
+    n_removed = purge_notices(args.dry_run)
     g_removed = purge_gaps(args.dry_run)
     f_removed, f_stripped, r_removed = purge_feedback(args.dry_run)
 
@@ -170,6 +182,7 @@ def main() -> None:
           f"(retention: text {RETENTION_USAGE_TEXT_DAYS} d, entry {RETENTION_USAGE_DAYS} d)")
     print(f"{prefix}answers.jsonl: {a_removed} answers deleted (retention {RETENTION_USAGE_TEXT_DAYS} d)")
     print(f"{prefix}shadow.jsonl: {s_removed} entries deleted (retention {RETENTION_USAGE_TEXT_DAYS} d)")
+    print(f"{prefix}notices.jsonl: {n_removed} entries deleted (retention {RETENTION_USAGE_TEXT_DAYS} d)")
     print(f"{prefix}gaps.jsonl: {g_removed} entries deleted (retention {RETENTION_GAPS_DAYS} d, "
           f"never beyond the question text, {RETENTION_USAGE_TEXT_DAYS} d)")
     print(f"{prefix}feedback.jsonl: {f_removed} entries deleted, texts removed from {f_stripped} "
