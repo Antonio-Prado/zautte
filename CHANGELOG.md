@@ -9,6 +9,22 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.62.9] - 2026-12-03
+
+### Fixed
+- A piece of news no longer reports every known fact taken from the news site. The job that reads
+  again the pages the facts come from (`scripts/known_facts_watch.py`) compares the main text of a
+  page, and on a site that shows the latest news in a column next to the article that column is
+  part of it: each new piece of news opened an alert, with the same six lines, for all the facts
+  whose source is an article of that site (five in one mail). A site can now say where the text of
+  its pages is, with a CSS selector for each host in the `facts_watch` key of
+  `config/crawl_extra.json`: `"content": {"news.example.org": "h1.entry-title, .entry-content"}`.
+  Only the text of those elements is compared; when the selector finds nothing (the site was
+  redone) the whole main text is compared, as before. A text cut in another way cannot be compared
+  with the one kept from the day before, so when the selector of a site is added or changed the
+  next reading of its pages reports nothing and becomes what later readings are compared with,
+  closing the alert that was open on them (`recut` in the history of the page).
+
 ## [0.62.8] - 2026-12-01
 
 ### Fixed

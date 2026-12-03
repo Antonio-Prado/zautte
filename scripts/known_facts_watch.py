@@ -23,10 +23,14 @@ changed since is not caught by the first run).
 Only the main text of a page is compared, without menus, header, footer and forms; lines that
 change by themselves (a counter of visits) are left out with "ignore_lines"; a fact whose source
 changes every day (a home page, a list of news) says "watch": false. A source that is not a page
-(a PDF) is compared byte by byte.
+(a PDF) is compared byte by byte. A site whose pages carry, next to the article, something that
+changes by itself (a column with the latest news) names in "content" where the article is: only
+that is compared. When the selector of a site is added or changed its pages are cut in another
+way, so their next reading is what later readings are compared with, as the first one was.
 
 Configuration: the optional "facts_watch" key of config/crawl_extra.json
     {"ignore_lines": ["^Numero accessi"],   # regexes of lines not compared
+     "content": {"news.example.org": "h1.entry-title, .entry-content"},   # host → CSS selector of the text
      "delay": 5}                            # seconds between two requests to the same site (default)
 The sites read are those of the sources, which the administrator wrote in the file of the facts.
 
@@ -77,18 +81,37 @@ MAX_LOG = 10                  # lines of recent history kept for each page (the 
 _DROP_TAGS = ("script", "style", "noscript", "svg", "nav", "header", "footer", "form", "iframe", "template")
 
 
-def page_text(content: bytes, content_type: str, ignore: list[re.Pattern]) -> str:
+def page_text(content: bytes, content_type: str, ignore: list[re.Pattern], selector: str = "") -> str:
     """What is compared between two readings: the main text of an HTML page, one line per block,
-    without the lines to ignore; for any other content, the hash of its bytes."""
+    without the lines to ignore; for any other content, the hash of its bytes. With the `selector`
+    of the site, the text of the elements it picks (the whole main text when it picks none: the
+    site was redone, and the difference says so)."""
     kind = content_type.split(";")[0].strip().lower()
     if kind and "html" not in kind:
         return "sha256:" + hashlib.sha256(content).hexdigest()
     soup = BeautifulSoup(content, "html.parser")
     for tag in soup(_DROP_TAGS):
         tag.decompose()
-    root = soup.find("main") or soup.find(attrs={"role": "main"}) or soup.body or soup
-    lines = (re.sub(r"\s+", " ", line).strip() for line in root.get_text("\n").split("\n"))
+    picked = soup.select(selector) if selector else []
+    inside = {id(el) for el in picked}
+    picked = [el for el in picked if not any(id(parent) in inside for parent in el.parents)]   # no text twice
+    roots = picked or [soup.find("main") or soup.find(attrs={"role": "main"}) or soup.body or soup]
+    lines = (re.sub(r"\s+", " ", line).strip() for root in roots for line in root.get_text("\n").split("\n"))
     return "\n".join(ln for ln in lines if ln and not any(p.search(ln) for p in ignore))[:MAX_TEXT]
+
+
+def content_selectors(configured) -> dict[str, str]:
+    """host → CSS selector, from "content" of the configuration; what is not a selector is left out."""
+    selectors = {}
+    for host, selector in (configured.items() if isinstance(configured, dict) else []):
+        try:
+            BeautifulSoup("", "html.parser").select(str(selector))
+        except Exception as exc:  # noqa: BLE001 - whatever the selector parser raises
+            log.warning("facts_watch.content: %r is not a CSS selector (%s): left out", selector, exc)
+            continue
+        if str(selector).strip():
+            selectors[str(host).strip().lower()] = str(selector)
+    return selectors
 
 
 def changed_lines(old: str, new: str) -> tuple[list[str], list[str]]:
@@ -119,14 +142,19 @@ def check(previous: dict | None, status: int | None, text: str | None, today: st
     edit of a fact, told by `target["key"]`), whether today's text differs from it and how (`opened`,
     `changed`, `added`, `removed`: one open alert per page, with everything that changed since), the
     conditions of the facts that hold (`conds`), since when the page is gone, how many readings in a
-    row failed. `log` is the recent history, for whoever opens the file."""
+    row failed. `log` is the recent history, for whoever opens the file. `rule` is the selector the
+    text was cut with (`target["rule"]`): a text cut in another way cannot be compared with the old
+    one, so that reading starts again as the first did."""
     prev = previous or {}
     key = target["key"]
+    rule = target.get("rule") or ""
     record = {k: prev.get(k) for k in ("hash", "text", "ref_key", "ref_hash", "ref_text", "opened", "changed",
                                        "gone_since")}
     record.update(status=status, checked=today, fails=0, added=list(prev.get("added") or []),
                   removed=list(prev.get("removed") or []), conds=dict(prev.get("conds") or {}),
                   log=list(prev.get("log") or []))
+    if prev.get("rule"):
+        record["rule"] = prev["rule"]
 
     def note(kind: str, **more) -> None:
         record["log"].append({"day": today, "kind": kind, **more})
@@ -134,12 +162,15 @@ def check(previous: dict | None, status: int | None, text: str | None, today: st
     if status == 200 and text is not None:
         new_hash = hashlib.sha256(text.encode()).hexdigest()
         first = prev.get("hash") is None
+        recut = not first and (prev.get("rule") or "") != rule
         if prev.get("gone_since"):
             record["gone_since"] = None
             note("back")
-        if first:
+        if first or recut:
             ref_hash, ref_text = new_hash, text
             record.update(ref_key=key, opened=None, changed=None)
+            if recut:
+                note("recut")
         else:
             ref_hash = prev.get("ref_hash") or prev["hash"]
             ref_text = prev["ref_text"] if prev.get("ref_text") is not None else (prev.get("text") or "")
@@ -168,6 +199,9 @@ def check(previous: dict | None, status: int | None, text: str | None, today: st
                     conds[cid] = record["conds"].get(cid) or {"since": today, "first": first, "key": key}
         record.update(hash=new_hash, text=text, ref_hash=ref_hash, conds=conds,
                       ref_text=None if new_hash == ref_hash else ref_text)
+        record.pop("rule", None)
+        if rule:
+            record["rule"] = rule
     elif status in GONE:
         if not prev.get("gone_since"):
             record["gone_since"] = today
@@ -182,9 +216,11 @@ def check(previous: dict | None, status: int | None, text: str | None, today: st
 
 
 def reader(client: httpx.Client, domains: list[str], ignore: list[re.Pattern], delay: float = DELAY_SECONDS,
-           sleep=time.sleep, clock=time.monotonic):
-    """read(url) → (status, text, error), `delay` seconds after the previous request to the same site."""
+           sleep=time.sleep, clock=time.monotonic, content: dict[str, str] | None = None):
+    """read(url) → (status, text, error), `delay` seconds after the previous request to the same site.
+    `content`: host → selector of the text of its pages."""
     last: dict[str, float] = {}
+    content = content or {}
 
     def read(url: str) -> tuple[int | None, str | None, str]:
         host = urlsplit(url).netloc
@@ -203,7 +239,8 @@ def reader(client: httpx.Client, domains: list[str], ignore: list[re.Pattern], d
                 continue
             if r.status_code != 200:
                 return r.status_code, None, ""
-            return 200, page_text(r.content, r.headers.get("content-type", ""), ignore), ""
+            return 200, page_text(r.content, r.headers.get("content-type", ""), ignore,
+                                  content.get((urlsplit(url).hostname or "").lower(), "")), ""
         raise AssertionError("unreachable")   # the last round returns
 
     return read
@@ -268,11 +305,15 @@ def main() -> int:
             ignore.append(re.compile(str(pattern), re.IGNORECASE))
         except re.error as exc:
             log.warning("facts_watch.ignore_lines: %r is not a regex (%s): left out", pattern, exc)
+    content = content_selectors(FACTS_WATCH.get("content"))
+    for url, target in targets.items():
+        if rule := content.get((urlsplit(url).hostname or "").lower()):
+            target["rule"] = rule
     today = now_local().date().isoformat()
     domains = sorted({urlsplit(u).hostname or "" for u in targets} - {""})
     with httpx.Client(timeout=40, headers={"User-Agent": "Zautte facts-watch"}, trust_env=False) as client:
-        new = watch(targets, state, reader(client, domains, ignore, float(FACTS_WATCH.get("delay", DELAY_SECONDS))),
-                    today)
+        new = watch(targets, state, reader(client, domains, ignore, float(FACTS_WATCH.get("delay", DELAY_SECONDS)),
+                                           content=content), today)
     events = [(url, e) for url, r in new.items() for e in r["log"] if e["day"] == today]
     for url, e in events:
         log.info("%s: %s", e["kind"], url)

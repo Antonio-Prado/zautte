@@ -48,6 +48,50 @@ def _target(entry=TAX):
     return next(iter(watch_targets([entry]).values()))
 
 
+NEWS = b"""<html><body><div role="main"><h1 class="title">Playrooms open again</h1>
+<div class="body"><p>From <b>6 October</b>.</p></div>
+<div class="latest"><h3>Winter pruning starts</h3><p>1 December 2026</p></div></div></body></html>"""
+
+
+def test_a_site_can_say_where_the_text_of_its_pages_is():
+    selector = ".title, .body"
+    assert watch.page_text(NEWS, "text/html", []) == (
+        "Playrooms open again\nFrom\n6 October\n.\nWinter pruning starts\n1 December 2026")
+    text = watch.page_text(NEWS, "text/html", [], selector)
+    assert text == "Playrooms open again\nFrom\n6 October\n."
+    # the column of the latest news changes: the page does not; the article changes: it does
+    assert watch.page_text(NEWS.replace(b"Winter pruning starts", b"A conference"), "text/html", [], selector) == text
+    assert watch.page_text(NEWS.replace(b"6 October", b"7 October"), "text/html", [], selector) != text
+    # an element inside another one that is picked is not read twice
+    assert watch.page_text(NEWS, "text/html", [], ".body, .body p, .title") == text
+    # the selector finds nothing (the site was redone): the main text, as without it
+    assert watch.page_text(NEWS, "text/html", [], ".gone") == watch.page_text(NEWS, "text/html", [])
+    assert watch.page_text(b"%PDF-1.7 ...", "application/pdf", [], selector).startswith("sha256:")
+    assert watch.content_selectors({"News.Example.org": ".title, .body", "bad.example": "div[", "x": " "}) == {
+        "news.example.org": ".title, .body"}
+    assert watch.content_selectors(None) == {} and watch.content_selectors(["a"]) == {}
+
+
+def test_a_text_cut_in_another_way_starts_again_and_reports_nothing():
+    plain = _target()
+    record = watch.check(None, 200, "Playrooms\nWinter pruning starts", "2026-11-28", plain)
+    record = watch.check(record, 200, "Playrooms\nA conference", "2026-12-01", plain)
+    assert record["opened"] == "2026-12-01" and "rule" not in record
+    cut = {**plain, "rule": ".title, .body"}
+    after = watch.check(record, 200, "Playrooms", "2026-12-03", cut)       # the selector was added
+    assert after["opened"] is None and after["added"] == [] and after["ref_text"] is None
+    assert after["rule"] == ".title, .body" and _kinds(after)[-1] == "recut"
+    same = watch.check(after, 200, "Playrooms", "2026-12-04", cut)
+    assert same["opened"] is None and _kinds(same).count("recut") == 1
+    changed = watch.check(same, 200, "Playrooms closed", "2026-12-05", cut)
+    assert changed["opened"] == "2026-12-05" and changed["removed"] == ["Playrooms"]
+    # a reading that fails keeps the rule the text was cut with; taking the selector away starts again too
+    failed = watch.check(changed, None, None, "2026-12-06", cut, "ConnectTimeout")
+    assert failed["rule"] == ".title, .body" and failed["opened"] == "2026-12-05"
+    back = watch.check(failed, 200, "Playrooms closed\nA conference", "2026-12-07", plain)
+    assert back["opened"] is None and "rule" not in back and _kinds(back)[-1] == "recut"
+
+
 def _kinds(record):
     return [e["kind"] for e in record["log"]]
 
@@ -168,6 +212,17 @@ def test_the_reader_waits_between_two_requests_to_the_same_site(monkeypatch):
     monkeypatch.setattr(watch, "get_limited", broken)
     status, text, error = read("https://third.example/")
     assert status is None and text is None and error.startswith("OSError")
+
+
+def test_the_reader_cuts_the_pages_of_a_site_with_its_selector(monkeypatch):
+    class Response:
+        status_code, headers, content = 200, {"content-type": "text/html"}, NEWS
+
+    monkeypatch.setattr(watch, "get_limited", lambda client, url, domains: Response())
+    read = watch.reader(None, [], [], delay=0, sleep=lambda s: None, clock=lambda: 0.0,
+                        content={"news.example.org": ".title, .body"})
+    assert read("https://NEWS.example.org/2026/playrooms/") == (200, "Playrooms open again\nFrom\n6 October\n.", "")
+    assert read("https://example.org/playrooms/")[1].endswith("1 December 2026")       # another site: all of it
 
 
 def test_the_state_file_round_trip(tmp_path):
