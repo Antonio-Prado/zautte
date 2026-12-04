@@ -9,6 +9,17 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.64.2] - 2026-12-04
+
+### Fixed
+- `scripts/page_attachments.py`, run by hand to fill the page → PDFs map without a crawl, slept
+  `CRAWL_DELAY_SECONDS` between two pages: about two hundred requests a minute to one site, several
+  times what the crawler allows itself since 0.62.6. It now reads at the pace of the crawler
+  (`CRAWL_HOST_INTERVAL` seconds between two requests to the same site), does not ask again for a
+  page the site refuses (429, 5xx) and waits what the site says before the next one; after
+  `CRAWL_HOST_MAX_FAILURES` refusals in a row that site is left alone for the rest of the run. New
+  option `--match TEXT`: only the pages whose address contains the text.
+
 ## [0.64.1] - 2026-12-03
 
 ### Fixed

@@ -68,3 +68,38 @@ def test_crawler_keeps_the_pages_it_did_not_read(tmp_path, monkeypatch):
     (tmp_path / "page_attachments.json").write_text(json.dumps({"a": ["x.pdf"], "b": ["y.pdf"]}))
     assert crawler.save_page_attachments({"a": [], "c": ["z.pdf", "z.pdf"]}) == 2
     assert json.loads((tmp_path / "page_attachments.json").read_text()) == {"b": ["y.pdf"], "c": ["z.pdf"]}
+
+
+class _Resp:
+    def __init__(self, status=200, text="", headers=None):
+        self.status_code, self.text = status, text
+        self.headers = {"content-type": "text/html", **(headers or {})}
+
+
+def test_script_reads_the_pages_at_the_pace_of_the_crawler(monkeypatch):
+    from crawler import crawler
+    from scripts import page_attachments as script
+    monkeypatch.setattr(crawler, "CRAWL_ALLOWED_DOMAINS", ["example.org"])
+    monkeypatch.setattr(script, "CRAWL_HOST_INTERVAL", 1.0)
+    monkeypatch.setattr(script, "CRAWL_HOST_MAX_FAILURES", 2)
+    now, pauses, asked = [0.0], [], []
+
+    def sleep(seconds):
+        pauses.append(seconds)
+        now[0] += seconds
+
+    def get(url):
+        asked.append(url)
+        if "busy" in url:
+            return _Resp(429, headers={"retry-after": "7"})
+        return _Resp(text='<a href="https://files.example.org/a.pdf">A</a>')
+
+    first = "https://www.example.org/it/servizi/1"
+    pages = [first, "https://www.example.org/it/servizi/2",
+             "https://busy.example.org/1", "https://busy.example.org/2", "https://busy.example.org/3"]
+    pdfs, failed = script.read_pages(pages, get, clock=lambda: now[0], sleep=sleep)
+    assert pdfs[first] == ["https://files.example.org/a.pdf"]
+    assert pauses[0] == 1.0                                  # the second page of the same site waits
+    assert 7.0 in pauses                                     # the wait the site asked for
+    assert asked[-1] == "https://busy.example.org/2"         # after two refusals the site is left alone
+    assert failed == 3 and "https://busy.example.org/1" not in pdfs
