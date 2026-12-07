@@ -220,3 +220,93 @@ def test_a_skipped_cleanup_removes_nothing_and_sends_an_email(monkeypatch):
     monkeypatch.setattr(sync, "removable_chunks", lambda stale: (12, 70000))
     monkeypatch.setattr(sync, "remove_sources", lambda stale: 12)
     assert sync.remove_stale({"https://www.example.org/a"}) == 12 and len(sent) == 1
+
+
+# --------------------------------------------------------------------------- the crawler's own refusals
+
+def test_our_refusals_are_not_failures_of_the_site(monkeypatch):
+    """7/12/2026: five archives over 100 MB in a row, served normally, made the crawl stop asking the
+    site of the attachments (1,134 of them not read again). A file over the limit or a redirect outside
+    the allowed domains is the crawler's refusal: the site is still asked. A network error still counts."""
+    from crawler.netpolicy import NotAllowed, TooLarge
+    calls = []
+    errors = [TooLarge("body over 100 MB", request=httpx.Request("GET", SITE)),
+              NotAllowed("address not allowed: https://spid.example.net/", request=httpx.Request("GET", SITE))]
+
+    async def fake_get(client, url, domains):
+        calls.append(url)
+        if "/big" in url:
+            raise errors[len(calls) % 2]
+        if "/down" in url:
+            raise httpx.ConnectError("refused", request=httpx.Request("GET", url))
+        return _resp(url, 200)
+
+    monkeypatch.setattr(crawler, "get_limited_async", fake_get)
+    pacer = crawler.HostPacer(0)
+
+    async def run():
+        for i in range(crawler.CRAWL_HOST_MAX_FAILURES * 2):
+            with pytest.raises((TooLarge, NotAllowed)):
+                await crawler._get(httpx.AsyncClient(), f"{SITE}/big{i}", pacer)
+        assert not pacer.down("www.example.org")
+        assert (await crawler._get(httpx.AsyncClient(), f"{SITE}/page", pacer)).status_code == 200
+        for i in range(crawler.CRAWL_HOST_MAX_FAILURES):
+            with pytest.raises(httpx.ConnectError):
+                await crawler._get(httpx.AsyncClient(), f"{SITE}/down{i}", pacer)
+        assert pacer.down("www.example.org")
+    asyncio.run(run())
+    assert len(calls) == crawler.CRAWL_HOST_MAX_FAILURES * 3 + 1
+
+
+def test_a_file_over_the_limit_does_not_make_the_crawl_keep_unlinked_pages(site, monkeypatch):
+    """A refusal of ours is not a failed request: the run stays healthy and a page no longer linked is removed."""
+    from crawler.netpolicy import TooLarge
+    pages, cache = site
+    home, a, big = SITE + "/", SITE + "/a", SITE + "/archivio.rar"
+    pages.update({home: (200, _page("Home", ["/a", "/archivio.rar"])), a: (200, _page("A"))})
+    plain = crawler.get_limited_async
+
+    async def fake_get(client, url, domains):
+        if url == big:
+            raise TooLarge(f"body over 100 MB: {url}", request=httpx.Request("GET", url))
+        return await plain(client, url, domains)
+
+    monkeypatch.setattr(crawler, "get_limited_async", fake_get)
+    asyncio.run(crawler.crawl(start_url=home))
+    assert _urls(cache) == {home, a}
+    pages[home] = (200, _page("Home", ["/archivio.rar"]))
+    asyncio.run(crawler.crawl(start_url=home))
+    assert _urls(cache) == {home}
+
+
+# --------------------------------------------------------------------------- excluded PDFs
+
+def test_an_excluded_pdf_is_not_followed_as_a_link_nor_saved(site, monkeypatch):
+    """7/12/2026: the office-hours prospectus, excluded with pdf_exclude_patterns, was indexed anyway:
+    the patterns only kept it out of the page's attachments, and the link was followed like any other."""
+    pages, cache = site
+    monkeypatch.setattr(crawler, "CRAWL_PDF_EXCLUDE_PATTERNS", ["orario-uffici-"])
+    home = SITE + "/"
+    excluded = SITE + "/allegati/orario-uffici-testuale.pdf"
+    served = SITE + "/documento/orario-uffici-scarica"          # a PDF behind an address without .pdf
+    kept = SITE + "/allegati/regolamento.pdf"
+    pages.update({home: (200, _page("Home", ["/allegati/orario-uffici-testuale.pdf", "/documento/orario-uffici-scarica",
+                                             "/allegati/regolamento.pdf"]))})
+    asked = []
+    plain = crawler.get_limited_async
+
+    async def fake_get(client, url, domains):
+        asked.append(url)
+        if url in (excluded, served, kept):
+            return httpx.Response(200, headers={"content-type": "application/pdf"}, content=b"%PDF-1.4 test",
+                                  request=httpx.Request("GET", url))
+        return await plain(client, url, domains)
+
+    monkeypatch.setattr(crawler, "get_limited_async", fake_get)
+    assert crawler.should_skip(excluded) and not crawler.should_skip(kept)
+    assert not crawler.should_skip(SITE + "/it/page/orario-uffici-pagina")   # the patterns are for PDFs only
+    assert [u for u, _ in crawler.extract_pdf_links(pages[home][1], home)] == [kept]
+    asyncio.run(crawler.crawl(start_url=home))
+    index = json.loads((cache / "index.json").read_text(encoding="utf-8"))
+    assert {p["url"] for p in index["pdfs"]} == {kept}
+    assert excluded not in asked

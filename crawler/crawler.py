@@ -47,7 +47,7 @@ from config.settings import (
     SECTION_DEFAULT,
     SITE_URL,
 )
-from crawler.netpolicy import get_limited_async, guard_async, url_allowed
+from crawler.netpolicy import NotAllowed, TooLarge, get_limited_async, guard_async, url_allowed
 from crawler.state import CrawlState, content_hash, write_json_atomic
 from indexer.titles import LINK_TEXTS_FILE, PAGE_ATTACHMENTS_FILE, best_link_text
 
@@ -151,6 +151,14 @@ class HostDown(httpx.RequestError):
     """A host that kept failing: the request is not made (it counts as failed)."""
 
 
+# Downloads the crawler itself refuses although the site answered: a file over the size limit, a
+# redirect to an address outside the allowed domains (a SPID login). They are not failures of the
+# site: they neither count towards CRAWL_HOST_MAX_FAILURES nor make the crawl keep the pages it did
+# not reach. On 7/12/2026 five archives over 100 MB in a row, served normally, made the crawl stop
+# asking the site of the attachments: 1,134 of them were not read again that week.
+OUR_REFUSALS = (TooLarge, NotAllowed)
+
+
 def retry_wait(resp: httpx.Response, attempt: int) -> float:
     """Seconds before trying again: the Retry-After the site gives (in seconds), else 30 s per
     attempt; at most CRAWL_RETRY_MAX_WAIT."""
@@ -177,6 +185,8 @@ async def _get(client: httpx.AsyncClient, url: str, pacer: HostPacer | None = No
         client.cookies.clear()
         try:
             resp = await get_limited_async(client, url, CRAWL_ALLOWED_DOMAINS)
+        except OUR_REFUSALS:
+            raise   # the site answered: not one of its failures (see OUR_REFUSALS)
         except httpx.RequestError:
             if pacer is not None:
                 pacer.failed(host)
@@ -224,6 +234,13 @@ def indexed_by_news_sync(url: str) -> bool:
     return bool(_NEWS_HOST) and urlparse(url).hostname == _NEWS_HOST
 
 
+def pdf_excluded(url: str) -> bool:
+    """True for a PDF the installation does not want (CRAWL_PDF_EXCLUDE_PATTERNS). Until 0.64.3 the
+    patterns only kept the PDF out of the page → attachments list: a link to it was still followed
+    like any other and the file indexed as a direct PDF (the office-hours prospectus, 7/12/2026)."""
+    return any(pat in url for pat in CRAWL_PDF_EXCLUDE_PATTERNS)
+
+
 def should_skip(url: str) -> bool:
     parsed = urlparse(url)
 
@@ -239,6 +256,10 @@ def should_skip(url: str) -> bool:
     # Excluded patterns (extensions, forbidden paths, PHP scripts, etc.)
     full = parsed.path + ("?" + parsed.query if parsed.query else "")
     if any(pat in full for pat in CRAWL_EXCLUDE_PATTERNS):
+        return True
+
+    # A link to an excluded PDF is not followed either (see pdf_excluded())
+    if parsed.path.lower().endswith(".pdf") and pdf_excluded(url):
         return True
 
     # Maximum path depth: prevents explosion on sites with
@@ -312,8 +333,7 @@ def extract_pdf_links(html: str, base_url: str) -> list[tuple[str, str]]:
         href = tag["href"].strip()
         if href.lower().endswith(".pdf"):
             absolute = canonical_url(urljoin(base_url, href))
-            if (url_allowed(absolute, CRAWL_ALLOWED_DOMAINS)
-                    and not any(pat in absolute for pat in CRAWL_PDF_EXCLUDE_PATTERNS)):
+            if url_allowed(absolute, CRAWL_ALLOWED_DOMAINS) and not pdf_excluded(absolute):
                 text = tag.get_text(" ", strip=True) or (tag.get("title") or "").strip()
                 pdfs.append((absolute, text))
     return pdfs
@@ -714,6 +734,9 @@ async def crawl(start_url: str = SITE_URL, incremental: bool = False) -> dict:
 
                 # --- Direct PDF ---
                 elif "application/pdf" in content_type:
+                    if pdf_excluded(url):
+                        log.info(f"  PDF excluded (pdf_exclude_patterns): {url}")
+                        continue
                     if not _pdf_response_ok(resp):
                         log.warning(f"  Invalid PDF: {url} — {_describe(resp)}")
                         continue
@@ -742,7 +765,8 @@ async def crawl(start_url: str = SITE_URL, incremental: bool = False) -> dict:
 
             except httpx.RequestError as e:
                 log.warning(f"  Network error: {url} — {e}")
-                failed += 1
+                if not isinstance(e, OUR_REFUSALS):
+                    failed += 1
             except Exception:
                 log.exception(f"  Unexpected error: {url}")
 
@@ -778,7 +802,8 @@ async def crawl(start_url: str = SITE_URL, incremental: bool = False) -> dict:
                 log.info(f"  PDF: {fname} ({len(resp.content)//1024} KB)")
             except (httpx.HTTPError, OSError) as e:
                 log.warning(f"  PDF error {pdf_url}: {e}")
-                failed += 1
+                if not isinstance(e, OUR_REFUSALS):
+                    failed += 1
             await asyncio.sleep(CRAWL_DELAY_SECONDS)
 
         # --- Remove pages that disappeared from the site ---

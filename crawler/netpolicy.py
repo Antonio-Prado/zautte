@@ -47,6 +47,11 @@ class BlockedURL(httpx.RequestError):
     """The address is not allowed by the policy."""
 
 
+class NotAllowed(BlockedURL):
+    """The address (often the target of a redirect, such as a SPID login) is outside the allowed
+    domains: a refusal of the policy, not a failure of the site."""
+
+
 class TooLarge(httpx.RequestError):
     """The body is bigger than the limit."""
 
@@ -276,7 +281,7 @@ def _next_hop(resp: httpx.Response, url: str) -> str | None:
 def _plan(url: str, domains: list[str]) -> list[str]:
     """Checks the address and returns the IPs to try (see the module docstring)."""
     if not url_allowed(url, domains):
-        raise BlockedURL(f"address not allowed: {url[:200]}", request=httpx.Request("GET", "http://invalid/"))
+        raise NotAllowed(f"address not allowed: {url[:200]}", request=httpx.Request("GET", "http://invalid/"))
     host = urlsplit(url).hostname or ""
     try:
         return _addresses(host)
