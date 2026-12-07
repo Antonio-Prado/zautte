@@ -9,6 +9,21 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.64.3] - 2026-12-07
+
+### Fixed
+- A file over the size limit or a redirect to an address outside the allowed domains (a SPID login)
+  counted as a failure of the site: on 7/12/2026 five archives over 100 MB in a row, served normally,
+  made the crawl stop asking the site of the attachments, and 1,134 of them were not read again that
+  week. These refusals of the crawler (`OUR_REFUSALS`, the new `netpolicy.NotAllowed`) no longer count
+  towards `CRAWL_HOST_MAX_FAILURES`, nor among the failed requests that make the crawl keep the pages
+  it did not reach. A network error, a 429 or a 5xx still count.
+- `pdf_exclude_patterns` only kept a PDF out of a page's attachments: a link to it was still followed
+  like any other link and the file indexed as a direct PDF (the office-hours prospectus excluded on
+  4/12/2026 was indexed on 7/12/2026). An excluded PDF is now neither followed as a link nor saved when
+  an address without `.pdf` serves it (`crawler.pdf_excluded()`). `scripts/cleanup_index.py`, which
+  applies the crawler's `should_skip()`, removes the ones already in the crawl index.
+
 ## [0.64.2] - 2026-12-04
 
 ### Fixed

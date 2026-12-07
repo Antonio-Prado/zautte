@@ -158,8 +158,8 @@ CRAWL_PAGE_ALIASES: list[dict] = []
 # [{"host_contains": "suap", "section": "suap"}]. With no rules SECTION_DEFAULT applies.
 CRAWL_SECTION_RULES: list[dict] = []
 SECTION_DEFAULT = "sito_principale"
-# URL fragments of PDFs not to download (PDFs do not go through CRAWL_EXCLUDE_PATTERNS,
-# which contains ".pdf" to keep them out of page navigation)
+# URL fragments of PDFs not to download: neither listed as a page's attachments nor followed as
+# links (crawler.pdf_excluded())
 CRAWL_PDF_EXCLUDE_PATTERNS: list[str] = []
 # Near-real-time news sources (scripts/news_sync.py): "news" key of
 # crawl_extra.json → {"wordpress_api": ".../wp-json/wp/v2", "rss": [...],
