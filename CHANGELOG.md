@@ -19,7 +19,7 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
   office in charge of the staff is called «Organizzazione e capitale umano» on the site, its page never
   says «personale». The same held for «ragioneria», «protocollo», «URP», «biblioteca», «stipendi»,
   «concorsi», «manutenzione». `scripts/office_heads.py` now adds the words of the aliases to the
-  gate of the fact (each word of a phrase, short ones such as «urp» too) and writes them next to their
+  gate of the fact (a one-word alias as it is, short ones such as «urp» too; in a phrase each word of four letters or more) and writes them next to their
   unit («Ufficio di riferimento per: …»), with a line telling the model that a question on one of them
   is about that office. A key that is not a listed unit is logged and left out. Unlike a keyword of
   `config/offices.json`, an alias does not make the office suggested for every question with that

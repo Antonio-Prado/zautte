@@ -266,13 +266,16 @@ def unit_aliases(units: list[dict], aliases: object, site_url: str = SITE_URL) -
 
 
 def alias_words(aliases: dict[str, list[str]]) -> set[str]:
-    """The words of the aliases for the gate, each word of a phrase on its own («risorse umane» gives
-    «risorse» and «umane»), short ones too («urp»), with and without accents."""
+    """The words of the aliases for the gate, with and without accents: a one-word alias as it is, short
+    too («urp»); in a phrase each word of four letters or more on its own («risorse umane» gives «risorse»
+    and «umane», «ufficio del personale» does not give «del», which would open the gate to every
+    «responsabile del …»)."""
     words: set[str] = set()
     for phrases in aliases.values():
         for phrase in phrases:
-            for w in _WORD_RE.findall(phrase.lower()):
-                if not w.isdigit() and w not in _STOPWORDS:
+            found = _WORD_RE.findall(phrase.lower())
+            for w in found:
+                if not w.isdigit() and (len(found) == 1 or (len(w) >= 4 and w not in _STOPWORDS)):
                     words.update({w, _plain(w)})
     return words
 

@@ -195,6 +195,8 @@ def test_the_aliases_of_a_listed_unit_are_written_next_to_it_and_join_the_gate(c
             f"URP. Pagina (ultimo aggiornamento: 17 ottobre 2026): {SITE}/it/unita_organizzative/patrimonio") in fact["text"]
     assert "Le parole dopo «Ufficio di riferimento per»" in fact["text"]
     assert {"case", "popolari", "urp", "vigili", "urbani"} <= set(fact["require_any"])
+    # in a phrase the short words stay out: «del» would open the gate to every «responsabile del …»
+    assert oh.alias_words({"x": ["ufficio del personale", "URP", "via 2"]}) == {"ufficio", "personale", "urp"}
     plain = oh.build_fact(units(), TODAY, [INDEX], "Comune di Esempio")
     assert "Ufficio di riferimento per" not in plain["text"] and "popolari" not in plain["require_any"]
     # a `require_any` of the configuration is the whole gate, as for the other extra words
