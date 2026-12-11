@@ -9,6 +9,22 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-11
+
+### Added
+- `offices.aliases` in `crawl_extra.json`: the words people use for an office that its page does not
+  carry, by the address or path of the page of the unit (`"/it/unita_organizzative/…": ["personale",
+  "risorse umane"]`). «Chi è il responsabile del personale?» got no name: the fact of the office
+  heads is added to a question only when it has a word of the role and a word of the offices, and the
+  office in charge of the staff is called «Organizzazione e capitale umano» on the site, its page never
+  says «personale». The same held for «ragioneria», «protocollo», «URP», «biblioteca», «stipendi»,
+  «concorsi», «manutenzione». `scripts/office_heads.py` now adds the words of the aliases to the
+  gate of the fact (a one-word alias as it is, short ones such as «urp» too; in a phrase each word of four letters or more) and writes them next to their
+  unit («Ufficio di riferimento per: …»), with a line telling the model that a question on one of them
+  is about that office. A key that is not a listed unit is logged and left out. Unlike a keyword of
+  `config/offices.json`, an alias does not make the office suggested for every question with that
+  word. A `require_any` of the configuration is still the whole gate.
+
 ## [0.64.3] - 2026-12-07
 
 ### Fixed

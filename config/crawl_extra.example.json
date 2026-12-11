@@ -85,6 +85,12 @@
   "offices": {
     "index_urls": [
       "https://www.example.org/it/page/uffici"
-    ]
+    ],
+    "aliases": {
+      "/it/unita_organizzative/organizzazione-e-capitale-umano": [
+        "personale",
+        "risorse umane"
+      ]
+    }
   }
 }

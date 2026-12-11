@@ -22,10 +22,13 @@ Configuration: the "offices" key of config/crawl_extra.json
      "head_label": "Responsabile",                     # heading of the section that names the head (default)
      "delay": 5,                                       # seconds between two requests (default)
      "keywords": [...], "require_any": [...],          # optional: when the fact is injected
-     "ignore_phrases": [...]}                          # optional: phrases that do not ask for the head of an office
+     "ignore_phrases": [...],                          # optional: phrases that do not ask for the head of an office
+     "aliases": {"/it/unita_organizzative/x": [...]}}  # optional: words people use for a unit that its page
+                                                      # does not carry («personale»); written next to the unit
 The fact is injected when the question has a word of the role («responsabile», «capo», …) and a
 word of the units: a generic one («ufficio», «servizio»), one of the name of a unit or of a head,
-or a keyword that config/offices.json gives for the page of a listed unit («tari» for the tax office).
+a keyword that config/offices.json gives for the page of a listed unit («tari» for the tax office), or
+a word of the `aliases` of a listed unit («personale» for the office of human resources).
 «Responsabile del procedimento», «responsabile della protezione dei dati» and the like are other roles:
 those phrases are taken out of the question before the words are looked for.
 Run (daily from cron, as the sync account, through scripts/office_heads.sh):
@@ -71,6 +74,7 @@ log = logging.getLogger("office_heads")
 FACT_ID = "office-heads"
 LINK_PATTERN = r"/unita_organizzative/[^/?#]+$"
 HEAD_LABEL = "Responsabile"
+ALIASES_LABEL = "Ufficio di riferimento per"   # written before the aliases of a unit in the fact
 KIND_LABEL = "Tipo di organizzazione"
 PARENT_LABEL = "Unità organizzativa genitore"
 DELAY_SECONDS = 5.0        # the site answers 429 after some tens of requests in a row
@@ -237,6 +241,45 @@ def office_keywords(units: list[dict], path: Path = OFFICES_FILE, site_url: str 
     return words
 
 
+def unit_aliases(units: list[dict], aliases: object, site_url: str = SITE_URL) -> dict[str, list[str]]:
+    """The `aliases` of the configuration for the listed units: address of the unit → the words people
+    use for it that its page does not carry («personale» for the office of human resources). A key is
+    the address of the page of a unit or its path on the site; a key that is not a listed unit is
+    left out with a warning (a page renamed, a typo)."""
+    if not isinstance(aliases, dict):
+        return {}
+    listed = {u["url"].rstrip("/"): u["url"] for u in units}
+    out: dict[str, list[str]] = {}
+    for key, words in aliases.items():
+        if not isinstance(key, str) or not isinstance(words, list):
+            continue
+        url = (site_url.rstrip("/") + key if key.startswith("/") else key).rstrip("/")
+        if url not in listed:
+            log.warning("offices.aliases: %s is not among the listed units, its words are not used", key)
+            continue
+        kept = out.setdefault(listed[url], [])
+        for w in words:
+            w = _clean(w)[:MAX_NAME] if isinstance(w, str) else ""
+            if w and w.casefold() not in {k.casefold() for k in kept}:
+                kept.append(w)
+    return {url: words for url, words in out.items() if words}
+
+
+def alias_words(aliases: dict[str, list[str]]) -> set[str]:
+    """The words of the aliases for the gate, with and without accents: a one-word alias as it is, short
+    too («urp»); in a phrase each word of four letters or more on its own («risorse umane» gives «risorse»
+    and «umane», «ufficio del personale» does not give «del», which would open the gate to every
+    «responsabile del …»)."""
+    words: set[str] = set()
+    for phrases in aliases.values():
+        for phrase in phrases:
+            found = _WORD_RE.findall(phrase.lower())
+            for w in found:
+                if not w.isdigit() and (len(found) == 1 or (len(w) >= 4 and w not in _STOPWORDS)):
+                    words.update({w, _plain(w)})
+    return words
+
+
 def unit_words(units: list[dict], extra: set[str] | None = None) -> list[str]:
     """The words that tell a question is about a unit: the generic ones, those of the names of the
     units and of their heads (four letters or more), with and without accents, and `extra`."""
@@ -249,27 +292,32 @@ def unit_words(units: list[dict], extra: set[str] | None = None) -> list[str]:
     return sorted(words)
 
 
-def _entry(u: dict) -> str:
+def _entry(u: dict, aliases: list[str] | None = None) -> str:
     about = "; ".join(p for p in [u["kind"], f"fa parte di: {u['parent']}" if u["parent"] else ""] if p)
     line = f"- {u['name']}" + (f" ({about})" if about else "") + ": "
     if u["heads"]:
         line += ("responsabile " if len(u["heads"]) == 1 else "responsabili ") + ", ".join(u["heads"])
     else:
         line += "la pagina non indica un responsabile"
+    if aliases:
+        line += f". {ALIASES_LABEL}: " + ", ".join(aliases)
     page = "Pagina" + (f" (ultimo aggiornamento: {u['updated']})" if u["updated"] else "")
     return f"{line}. {page}: {u['url']}"
 
 
 def build_fact(units: list[dict], today: date, index_urls: list[str], site_name: str,
                keywords: list[str] | None = None, require_any: list[str] | None = None,
-               extra_words: set[str] | None = None, ignore_phrases: list[str] | None = None) -> dict:
+               extra_words: set[str] | None = None, ignore_phrases: list[str] | None = None,
+               aliases: dict[str, list[str]] | None = None) -> dict:
     """The known fact: every unit with the head its page names today. `extra_words` join the
-    words of the units in the gate, unless the configuration gives its own `require_any`."""
+    words of the units in the gate, unless the configuration gives its own `require_any`; so do the
+    words of `aliases` (see unit_aliases()), which are also written next to their unit."""
+    aliases = aliases or {}
     lines = [(f"Responsabili degli uffici del {site_name}: elenco letto automaticamente il {_day(today)} "
               f"dalle pagine degli uffici del sito istituzionale ({' ; '.join(index_urls)}). Per ogni ufficio è "
               "riportato il nome che la sua pagina indica oggi alla voce «Responsabile», con la data dell'ultimo "
               "aggiornamento della pagina."), ""]
-    lines += [_entry(u) for u in units]
+    lines += [_entry(u, aliases.get(u["url"])) for u in units]
     lines.append("")
     lines.append("Come rispondere: a chi chiede chi è il responsabile di un ufficio, o se una persona ne è ancora il "
                  "responsabile, rispondi con il nome scritto in questo elenco e con il link alla pagina dell'ufficio. "
@@ -278,11 +326,14 @@ def build_fact(units: list[dict], today: date, index_urls: list[str], site_name:
                  "I documenti meno recenti (piani esecutivi di gestione, delibere, notizie) possono riportare altri "
                  "nomi perché riguardano incarichi di quel periodo. Se la pagina di un ufficio non indica un "
                  "responsabile, dillo e rimanda alla pagina dell'ufficio, senza ricavare il nome da altri documenti. "
-                 "Per gli uffici di questo elenco non indicare come responsabile un nome diverso da quello scritto qui.")
+                 "Per gli uffici di questo elenco non indicare come responsabile un nome diverso da quello scritto qui."
+                 + (f" Le parole dopo «{ALIASES_LABEL}» sono i nomi con cui si cerca quell'ufficio, anche se la "
+                    "sua pagina non li usa: una domanda sul responsabile di una di quelle cose riguarda quell'ufficio."
+                    if aliases else ""))
     return {
         "id": FACT_ID,
         "keywords": keywords or DEFAULT_KEYWORDS,
-        "require_any": require_any or unit_words(units, extra_words),
+        "require_any": require_any or unit_words(units, (extra_words or set()) | alias_words(aliases)),
         "ignore_phrases": DEFAULT_IGNORE_PHRASES if ignore_phrases is None else ignore_phrases,
         "title": ("Responsabili degli uffici: chi è il responsabile di ogni ufficio secondo il sito "
                   f"(aggiornato automaticamente) - {site_name}"),
@@ -347,7 +398,7 @@ def main() -> int:
         return 2
     fact = build_fact(units, now_local().date(), index_urls, SITE_NAME,
                       OFFICE_HEADS.get("keywords"), OFFICE_HEADS.get("require_any"), office_keywords(units),
-                      OFFICE_HEADS.get("ignore_phrases"))
+                      OFFICE_HEADS.get("ignore_phrases"), unit_aliases(units, OFFICE_HEADS.get("aliases")))
     if args.dry_run:
         print(fact["text"])
     written = upsert_fact(KNOWN_FACTS_DYNAMIC_FILE, fact, dry_run=args.dry_run)

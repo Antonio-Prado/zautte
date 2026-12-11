@@ -178,3 +178,41 @@ def test_the_api_injects_it_for_the_head_of_an_office_only(tmp_path, monkeypatch
     # other roles, even when a word of theirs is also the name of an office («Protezione civile»)
     assert fact["title"] not in titles("Chi è il responsabile della protezione dei dati dell'ufficio tributi?")
     assert fact["title"] not in titles("Chi è il responsabile del procedimento per la TARI?")
+
+
+def test_the_aliases_of_a_listed_unit_are_written_next_to_it_and_join_the_gate(caplog):
+    aliases = oh.unit_aliases(units(), {
+        "/it/unita_organizzative/patrimonio": ["case popolari", "URP", "case popolari", " ", 3],
+        SITE + "/it/unita_organizzative/mobilita/": ["vigili urbani"],
+        "/it/unita_organizzative/non-in-elenco": ["anagrafe"],
+        "/it/unita_organizzative/tributi-e-recupero-coattivo": "tari"}, SITE)
+    assert aliases == {SITE + "/it/unita_organizzative/patrimonio": ["case popolari", "URP"],
+                       SITE + "/it/unita_organizzative/mobilita": ["vigili urbani"]}
+    assert "non-in-elenco" in caplog.text                     # a page renamed or a typo is reported
+    assert oh.unit_aliases(units(), None, SITE) == {} and oh.unit_aliases(units(), ["x"], SITE) == {}
+    fact = oh.build_fact(units(), TODAY, [INDEX], "Comune di Esempio", aliases=aliases)
+    assert ("- Patrimonio (ufficio): la pagina non indica un responsabile. Ufficio di riferimento per: case popolari, "
+            f"URP. Pagina (ultimo aggiornamento: 17 ottobre 2026): {SITE}/it/unita_organizzative/patrimonio") in fact["text"]
+    assert "Le parole dopo «Ufficio di riferimento per»" in fact["text"]
+    assert {"case", "popolari", "urp", "vigili", "urbani"} <= set(fact["require_any"])
+    # in a phrase the short words stay out: «del» would open the gate to every «responsabile del …»
+    assert oh.alias_words({"x": ["ufficio del personale", "URP", "via 2"]}) == {"ufficio", "personale", "urp"}
+    plain = oh.build_fact(units(), TODAY, [INDEX], "Comune di Esempio")
+    assert "Ufficio di riferimento per" not in plain["text"] and "popolari" not in plain["require_any"]
+    # a `require_any` of the configuration is the whole gate, as for the other extra words
+    assert oh.build_fact(units(), TODAY, [INDEX], "Comune di Esempio", require_any=["x"], aliases=aliases)["require_any"] == ["x"]
+
+
+def test_the_api_injects_it_for_the_head_named_with_an_alias(tmp_path, monkeypatch):
+    from api import rag
+    from scripts.council_sessions import upsert_fact
+    path = tmp_path / "facts" / "known_facts_dynamic.json"
+    aliases = oh.unit_aliases(units(), {"/it/unita_organizzative/patrimonio": ["personale", "risorse umane"]}, SITE)
+    fact = oh.build_fact(units(), TODAY, [INDEX, AREAS], "Comune di Esempio", aliases=aliases)
+    assert upsert_fact(path, fact) is True
+    monkeypatch.setattr(rag, "KNOWN_FACTS_DYNAMIC_FILE", path)
+    monkeypatch.setattr(rag, "_DYNAMIC_FACTS", {"facts": [], "mtime": None, "checked": float("-inf")})
+    titles = lambda q: [c["title"] for c in rag._inject_known_facts(q)]
+    assert fact["title"] in titles("Chi è il responsabile del personale? Quanti dipendenti part-time ci sono?")
+    assert fact["title"] in titles("Chi dirige le risorse umane?")
+    assert fact["title"] not in titles("Quanti dipendenti part-time ci sono nel personale del Comune?")   # no role
