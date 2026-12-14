@@ -191,6 +191,14 @@ NAME_MAX_DOCUMENTS = 30
 # indexer.vector_store.latest_news): the search finds the items that look like the question, not the
 # newest. Only for the questions that ask for the most recent thing (_RECENT_RE).
 LATEST_NEWS_PASSAGES = 2
+# «Prima mi hai detto che l'incontro più recente era a ottobre… cambi idea o menti?» (14/12/2026): the
+# page an earlier answer of the conversation cited (the news item of the meeting of 16 October 2026)
+# was not found again by the search for the new question, and the model took back as «not on the site»
+# what it had read there. The pages the previous answers link, at most CITED_DOCUMENTS of them, the
+# latest answer first, are given again after the places: their beginning and the parts closest to the
+# question, within CITED_DOCUMENT_CHARS (shared).
+CITED_DOCUMENTS = 2
+CITED_DOCUMENT_CHARS = 3000
 _RECENT_RE = re.compile(
     r"\brecent\w*|\bultim[oaie]\b|\bnovit[aà]\b|\baggiornament\w*|\ba che punto\b|\bsviluppi\b"
     r"|\blatest\b|\bnewest\b|\blast\b|\bupdates?\b|\bnews\b",
@@ -664,6 +672,33 @@ def _grants_by_beneficiary(query: str) -> list[dict]:
 _URL_RE = re.compile(r"https?://[^\s)\]>\"'*<]+", re.IGNORECASE)
 _LINKED_NOTE = "(Documento della pagina indicata con un link nella domanda{partial}.)\n"
 _LINKED_PARTIAL = ": è lungo, qui ci sono l'inizio e le parti più vicine alla domanda, «[…]» segna quelle omesse"
+_CITED_NOTE = "(Pagina indicata con un link in una tua risposta precedente di questa conversazione{partial}.)\n"
+_CITED_PARTIAL = ": qui ci sono l'inizio e le parti più vicine alla domanda, «[…]» segna quelle omesse"
+
+
+def cited_links(history: list[dict] | None) -> list[str]:
+    """The links written in the previous answers of the conversation, the latest answer first."""
+    urls: list[str] = []
+    for m in reversed(history or []):
+        if m.get("role") == "assistant":
+            urls += [u.rstrip(".,;:!?") for u in _URL_RE.findall(str(m.get("content", "")))]
+    return list(dict.fromkeys(urls))
+
+
+def _cited_documents(urls: list[str], query_vec: list[float] | None, chosen: list[dict]) -> list[dict]:
+    """The documents of the index that the previous answers linked and the chosen passages do not
+    already give (see CITED_DOCUMENTS), with a note that says where they come from."""
+    found = sources_of_links(urls)
+    have = {c.get("source", "") for c in chosen}
+    sources = [s for s in dict.fromkeys(found[u] for u in urls if u in found) if s not in have]
+    if not sources:
+        return []
+    docs = whole_documents(sources[:CITED_DOCUMENTS], query_vec, CITED_DOCUMENT_CHARS)
+    for d in docs:
+        d["text"] = _CITED_NOTE.format(partial=_CITED_PARTIAL if d.pop("partial") else "") + d["text"]
+    if docs:
+        log.info(f"Cited documents: {len(docs)} from {', '.join(d['source'][-60:] for d in docs)}")
+    return docs
 
 
 def _linked_sources(query: str) -> tuple[str, list[str]]:
@@ -766,7 +801,7 @@ def _name_hits(query: str, skip_sources: set[str]) -> list[dict]:
     return hits[:NAME_PASSAGES]
 
 
-def retrieve_context(query: str, top_k: int = RETRIEVAL_TOP_K) -> list[dict]:
+def retrieve_context(query: str, top_k: int = RETRIEVAL_TOP_K, cited: list[str] | None = None) -> list[dict]:
     """
     Retrieves the most relevant chunks for the query.
     Pipeline: the documents the question links, known facts, acts asked for by number and grants
@@ -775,7 +810,8 @@ def retrieve_context(query: str, top_k: int = RETRIEVAL_TOP_K) -> list[dict]:
     asks for the most recent thing → the transparency card of each resolution of the acts
     job among the chosen → passages of the attachments of the chosen pages → the
     passage of the chosen documents closest to the question → the latest yearly version of a chosen
-    document when the search brought only an older one → the article asked for, if any
+    document when the search brought only an older one → the article asked for, if any → the pages
+    the previous answers of the conversation linked (`cited`, see cited_links())
     """
     # the search is made with the words of the question, without the links of the documents it names
     asked, linked = _linked_sources(query)
@@ -865,6 +901,11 @@ def retrieve_context(query: str, top_k: int = RETRIEVAL_TOP_K) -> list[dict]:
         if found:
             log.info(f"Article {article}: {len(found)} passages from {', '.join(c['source'][-60:] for c in found)}")
             chosen = _dedup_chunks(found + chosen)
+    if cited and CITED_DOCUMENTS > 0:
+        try:
+            chosen += _cited_documents(cited, None if vec_is_zero else query_vec, chosen)
+        except (ValueError, OSError) as e:
+            log.warning(f"Cited documents skipped: {e}")
     return _with_act_labels(chosen)
 
 
@@ -1933,7 +1974,7 @@ async def answer(
                  log_rid, len(query), len(retrieval_query))
     # The query embedding is a blocking call to Ollama: a worker thread, at most a few at a time
     async with _retrieval_slots:
-        chunks = await asyncio.to_thread(retrieve_context, retrieval_query)
+        chunks = await asyncio.to_thread(retrieve_context, retrieval_query, cited=cited_links(history))
     # links written in the passages that lead to a removed page: the answer must not offer them
     chunks = await linkcheck.without_dead_links(chunks)
     context = build_context_block(chunks)

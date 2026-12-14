@@ -4,7 +4,7 @@ name: Zautte
 url: "https://github.com/Antonio-Prado/zautte"
 landingURL: "https://github.com/Antonio-Prado/zautte"
 releaseDate: "2026-12-14"
-softwareVersion: "0.66.0"
+softwareVersion: "0.67.0"
 developmentStatus: beta
 softwareType: "standalone/web"
 platforms:

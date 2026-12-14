@@ -178,7 +178,7 @@ def test_answer_sends_the_same_messages_and_shows_only_the_answer_in_service(on,
     async def no_dead_links(chunks):
         return chunks
 
-    monkeypatch.setattr(rag, "retrieve_context", lambda q: [
+    monkeypatch.setattr(rag, "retrieve_context", lambda q, **k: [
         {"text": "Lo sportello apre alle 9.", "title": "Sportello", "source": "https://example.org/it/sportello",
          "score": 0.8}])
     monkeypatch.setattr(rag.linkcheck, "without_dead_links", no_dead_links)
