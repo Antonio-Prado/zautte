@@ -9,6 +9,18 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-14
+
+### Added
+- In a conversation, the pages the previous answers linked (at most two, the latest answer first) are
+  given to the model again after the usual places, their beginning and the parts closest to the
+  question within 3,000 characters, with a note that says they were linked in an earlier answer
+  (`CITED_DOCUMENTS`, `CITED_DOCUMENT_CHARS`, `cited_links()` in `api/rag.py`; `retrieve_context`
+  takes them as `cited`). Asked «prima mi hai detto ottobre… cambi idea o menti?», the model no longer
+  had the news item of the meeting of 16 October 2026 it had cited two answers before, since the
+  search for the new question did not find it, and it took that date back as «not on the site». Pages
+  already among the passages and links that are not documents of the index are left out.
+
 ## [0.66.0] - 2026-12-14
 
 ### Added
