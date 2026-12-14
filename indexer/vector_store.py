@@ -1484,6 +1484,70 @@ def news_followups(chosen: list[dict], limit: int = 2) -> dict[str, dict]:
     return out
 
 
+# «C'è un incontro più recente sulla DMO?» (14/12/2026): the search finds the news items that look like
+# the question, and on a subject with twenty of them over two years those are the older ones («Sabato 5
+# aprile nuovo incontro sulla DMO»); the meeting of October 2026 did not come up, and the answer gave one
+# of November 2025 as the most recent. The topic is the news item closest to the question (the anchor);
+# the news items of the same topic are those close to it, which a newer item on another subject is not
+# («Il Consiglio comunale torna a riunirsi», as close to the question as the DMO items, much less to them).
+_LATEST_ANCHOR = 0.50    # the anchor must be at least this close to the question (else no topic)
+_LATEST_TOPIC = 0.62     # a news item is on the topic when at least this close to the anchor
+_LATEST_QUERY = 0.45     # … and at least this close to the question
+_SITE_SUFFIX_RE = re.compile(r"\s+[-–]\s+Comune di [^-–]+$")   # «Titolo - Comune di …» (the same item on the main site)
+
+
+def _news_title_key(title: str) -> str:
+    return re.sub(r"\s+", " ", _SITE_SUFFIX_RE.sub("", title)).strip().lower()
+
+
+def latest_news(query_embedding: list[float], chosen: list[dict], limit: int = 2) -> list[dict]:
+    """For a question that asks for the most recent thing on a topic: the `limit` newest news items of
+    the topic, the first passage of each (title and date), newest first; those already among `chosen`
+    count but are not repeated, so at most `limit` passages are added. Only items not older than the
+    anchor (the news item closest to the question) are considered."""
+    global _news
+    with _lock:
+        _ensure_loaded()
+        if _embeddings is None or not _ids or limit <= 0:
+            return []
+        if _news is None:
+            _news = _build_news(_metadata)
+        if not _news:
+            return []
+        q = np.array(query_embedding, dtype=np.float32)
+        norm = np.linalg.norm(q)
+        if norm == 0:
+            return []
+        q = q / norm
+        rows = np.fromiter((i for _, i in _news), dtype=np.int64, count=len(_news))
+        emb = _embeddings[rows]
+        sim = emb @ q
+        a = int(np.argmax(sim))
+        if float(sim[a]) < _LATEST_ANCHOR:
+            return []
+        topic = emb @ emb[a]
+        since = _news[a][0]
+        have = {c.get("source", "") for c in chosen}
+        have_titles = {_news_title_key(c.get("title", "")) for c in chosen if c.get("category") == "notizia"}
+        out: list[dict] = []
+        counted = 0
+        for k in range(len(_news) - 1, -1, -1):
+            day, i = _news[k]
+            if day < since or counted >= limit:
+                break
+            if float(topic[k]) < _LATEST_TOPIC or float(sim[k]) < _LATEST_QUERY:
+                continue
+            doc = _kept_meta(_metadata[i])
+            src, key = doc.get("source", ""), _news_title_key(doc.get("title", ""))
+            counted += 1
+            if src in have or key in have_titles:
+                continue
+            out.append(_result(i, float(sim[k])))
+            have.add(src)
+            have_titles.add(key)
+        return out
+
+
 def _result(idx: int, score: float) -> dict:
     meta = _metadata[idx]
     doc = _kept_meta(meta)

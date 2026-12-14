@@ -9,6 +9,21 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-14
+
+### Added
+- Questions that ask for the most recent thing («c'è un incontro più recente?», «qual è l'ultima
+  allerta?», «novità sui lavori del lungomare?», «a che punto è…?») get the newest news items of their
+  topic, at most two, after the usual places (`LATEST_NEWS_PASSAGES` in `api/rag.py`,
+  `latest_news()` in `indexer/vector_store.py`). The search finds the items that look like the
+  question, and on a subject with twenty of them over two years those are the older ones: asked for a
+  DMO meeting more recent than the one of 16 October 2026, the answer gave one of November 2025. The
+  topic is the news item closest to the question; the items of the same topic are those close to it
+  (cosine 0.62), not merely close to the question, so a newer item on another subject («Il Consiglio
+  comunale torna a riunirsi») is left out. Items older than that closest one are not added, items
+  already among the passages count without being repeated, and the same item on the main site counts
+  once.
+
 ## [0.65.0] - 2026-12-11
 
 ### Added

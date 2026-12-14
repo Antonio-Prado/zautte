@@ -67,6 +67,7 @@ from indexer.vector_store import (
     find_grants,
     hybrid_search,
     is_act_label,
+    latest_news,
     latest_version_passages,
     name_passages,
     news_followups,
@@ -185,6 +186,15 @@ ACT_SEARCH_PASSAGES = 2
 # semantic score; only when at most NAME_MAX_DOCUMENTS documents contain it.
 NAME_PASSAGES = 3
 NAME_MAX_DOCUMENTS = 30
+# «C'è un incontro più recente?», «qual è l'ultima allerta?», «novità sulla DMO?»: the newest news items
+# of the topic of the question, at most this many, are added after the RETRIEVAL_TOP_K places (see
+# indexer.vector_store.latest_news): the search finds the items that look like the question, not the
+# newest. Only for the questions that ask for the most recent thing (_RECENT_RE).
+LATEST_NEWS_PASSAGES = 2
+_RECENT_RE = re.compile(
+    r"\brecent\w*|\bultim[oaie]\b|\bnovit[aà]\b|\baggiornament\w*|\ba che punto\b|\bsviluppi\b"
+    r"|\blatest\b|\bnewest\b|\blast\b|\bupdates?\b|\bnews\b",
+    re.IGNORECASE)
 _NAME_RE = re.compile(r"\b[A-ZÀ-Ý][a-zà-ÿ'’]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ'’]+){1,3}\b")
 
 # Keyword → competent office map — loaded from config/offices.json
@@ -761,7 +771,8 @@ def retrieve_context(query: str, top_k: int = RETRIEVAL_TOP_K) -> list[dict]:
     Retrieves the most relevant chunks for the query.
     Pipeline: the documents the question links, known facts, acts asked for by number and grants
     to a named beneficiary → expand →
-    hybrid search → dedup → filter → rerank → the transparency card of each resolution of the acts
+    hybrid search → dedup → filter → rerank → the newest news items of the topic when the question
+    asks for the most recent thing → the transparency card of each resolution of the acts
     job among the chosen → passages of the attachments of the chosen pages → the
     passage of the chosen documents closest to the question → the latest yearly version of a chosen
     document when the search brought only an older one → the article asked for, if any
@@ -818,6 +829,8 @@ def retrieve_context(query: str, top_k: int = RETRIEVAL_TOP_K) -> list[dict]:
     first = (known + chunks)[:top_k] + act_hits
     # a name the semantic search does not see: its passages come after the places, as the act's do
     first += _name_hits(query, {c.get("source", "") for c in first})
+    if LATEST_NEWS_PASSAGES > 0 and not vec_is_zero and _RECENT_RE.search(query):
+        first += _latest_news(query_vec, first)
     chosen = _with_followups(_with_act_cards(first, query))
     if ATTACHMENT_PASSAGES > 0 and not vec_is_zero:
         # the PDFs linked by the chosen pages (a regulation, a fee table): their passage closest to
@@ -853,6 +866,19 @@ def retrieve_context(query: str, top_k: int = RETRIEVAL_TOP_K) -> list[dict]:
             log.info(f"Article {article}: {len(found)} passages from {', '.join(c['source'][-60:] for c in found)}")
             chosen = _dedup_chunks(found + chosen)
     return _with_act_labels(chosen)
+
+
+def _latest_news(query_vec: list[float], chosen: list[dict]) -> list[dict]:
+    """The newest news items of the topic of a question that asks for the most recent thing, those
+    not already among the chosen passages (see LATEST_NEWS_PASSAGES)."""
+    try:
+        found = latest_news(query_vec, chosen, limit=LATEST_NEWS_PASSAGES)
+    except (ValueError, OSError) as e:
+        log.warning(f"Latest news skipped: {e}")
+        return []
+    if found:
+        log.info(f"Latest news: {len(found)} from {', '.join(c['source'][-60:] for c in found)}")
+    return found
 
 
 def _with_act_labels(chunks: list[dict]) -> list[dict]:
