@@ -9,6 +9,21 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-18
+
+### Added
+- A question the search finds nothing for is searched once more with its misspelled words corrected
+  (`api/typos.py`, `_retrieve_spelled()` in `api/rag.py`, `index_knows()` in
+  `indexer/vector_store.py`). «come si chiama il sgreario generale» got the fixed «Non ho trovato
+  informazioni»: no page has «sgreario», and without it the page of the Secretary General came first
+  at 0.489, under the 0.50 threshold (written right, 0.554). A word is corrected only when no passage
+  of the index has it, to the one word of the known facts' keywords and the synonyms nearest to it
+  (letters to add, remove, change or swap: at most 1 for words under eight letters, 2 from eight; same
+  first letter; words of fewer than five letters, names with a capital letter and ties are left as
+  they are). A question that found something is never changed, and the model reads the question as
+  it was written. On the 510 questions of the pilot, the only one that found nothing and changes is
+  that one.
+
 ## [0.67.0] - 2026-12-14
 
 ### Added
