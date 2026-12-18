@@ -3,8 +3,8 @@ publiccodeYmlVersion: "0.4"
 name: Zautte
 url: "https://github.com/Antonio-Prado/zautte"
 landingURL: "https://github.com/Antonio-Prado/zautte"
-releaseDate: "2026-12-14"
-softwareVersion: "0.67.0"
+releaseDate: "2026-12-18"
+softwareVersion: "0.68.0"
 developmentStatus: beta
 softwareType: "standalone/web"
 platforms:

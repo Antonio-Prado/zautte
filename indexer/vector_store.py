@@ -281,6 +281,16 @@ def _ensure_bm25():
         _build_bm25()
 
 
+def index_knows(word: str) -> bool | None:
+    """Whether some passage of the index has the word (read as the BM25 search reads it); None when
+    there is no BM25 index to ask (api/typos.py then corrects nothing)."""
+    bm25 = _bm25
+    if bm25 is None:
+        return None
+    tokens = _tokenize(word)
+    return bool(tokens) and all(t in bm25.idf for t in tokens)
+
+
 def _prepare(path: Path, write) -> str:
     """Writes the content to a temporary file created exclusively (random name, never a link that
     someone planted) in the same folder and returns its name. The index is public data that the

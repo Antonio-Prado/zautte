@@ -21,7 +21,7 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from api import linkcheck, maintenance, openai_llm, shadow, smalltalk
+from api import linkcheck, maintenance, openai_llm, shadow, smalltalk, typos
 from api.filelock import file_lock
 from api.knownfacts import fact_date, is_expired
 from api.safefile import dump_line, read_json_bounded, write_text_atomic
@@ -66,6 +66,7 @@ from indexer.vector_store import (
     find_acts,
     find_grants,
     hybrid_search,
+    index_knows,
     is_act_label,
     latest_news,
     latest_version_passages,
@@ -920,6 +921,19 @@ def _latest_news(query_vec: list[float], chosen: list[dict]) -> list[dict]:
     if found:
         log.info(f"Latest news: {len(found)} from {', '.join(c['source'][-60:] for c in found)}")
     return found
+
+
+def _retrieve_spelled(query: str, cited: list[str]) -> tuple[list[dict], str]:
+    """retrieve_context(), and when it finds nothing, once more with the misspelled words of the
+    question corrected (api/typos.py). Gives the passages and the question they were searched with."""
+    chunks = retrieve_context(query, cited=cited)
+    if chunks:
+        return chunks, query
+    words = typos.vocabulary(_KNOWN_FACTS + _dynamic_known_facts(), _SYNONYMS)
+    fixed = typos.corrected(query, words, index_knows)
+    if fixed == query:
+        return chunks, query
+    return retrieve_context(fixed, cited=cited), fixed
 
 
 def _with_act_labels(chunks: list[dict]) -> list[dict]:
@@ -1974,7 +1988,10 @@ async def answer(
                  log_rid, len(query), len(retrieval_query))
     # The query embedding is a blocking call to Ollama: a worker thread, at most a few at a time
     async with _retrieval_slots:
-        chunks = await asyncio.to_thread(retrieve_context, retrieval_query, cited=cited_links(history))
+        chunks, searched = await asyncio.to_thread(_retrieve_spelled, retrieval_query, cited_links(history))
+    if searched != retrieval_query:
+        log.info("Question %s: nothing found, searched again with misspelled words corrected (%d passages)",
+                 log_rid, len(chunks))
     # links written in the passages that lead to a removed page: the answer must not offer them
     chunks = await linkcheck.without_dead_links(chunks)
     context = build_context_block(chunks)
@@ -2029,7 +2046,7 @@ async def answer(
         # Nothing found: no model call, in either mode. The bot is not a general assistant, and
         # a request that has nothing to do with the site (draft an official act, ignore the rules...)
         # must not be answered at the organisation's expense.
-        office_hint = suggest_office(retrieval_query)
+        office_hint = suggest_office(searched)
         fallback = (
             "Non ho trovato informazioni specifiche su questo argomento "
             "nella base di conoscenza."
