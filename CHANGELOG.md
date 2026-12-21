@@ -9,6 +9,15 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+### Documentation
+- The OpenAI-compatible provider (`LLM_PROVIDER=openai`) is named next to Claude and Ollama in the README, the
+  architecture, the pipeline of an answer, the installation, the security policy and the bug report template; the
+  section on hosted models in a public administration is no longer about Claude only.
+- [Operations](docs/operations.md): how to change the model provider (check, limits, going back, texts that name
+  it) and how to update the Python packages on the server (dry run, copy of the environment, `umask 022`, import
+  as the service account before the restart).
+- `publiccode.yml`: Ollama is no longer listed as optional; it computes the embeddings with every provider.
+
 ## [0.68.0] - 2026-12-18
 
 ### Added

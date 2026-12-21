@@ -61,7 +61,7 @@ User question
 8. gap log                — 0 chunks, or best cosine < RETRIEVAL_CONFIDENCE (0.52)
      │
      ▼
-9. LLM                    — Ollama, Claude API or Claude on AWS Bedrock, streaming or complete
+9. LLM                    — Ollama, Claude API, Claude on AWS Bedrock or an OpenAI-compatible API, streaming or complete
      │
      ▼
 Answer + sources (deduplicated; no URL for MIGRATED_DOMAINS)

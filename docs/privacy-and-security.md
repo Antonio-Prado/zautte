@@ -41,11 +41,11 @@ With `CONSENT_REQUIRED=true` a logged-in user cannot ask anything until, once, t
 ## AI transparency
 
 - The widget states at the first interaction that the user is talking to an AI system (EU AI Act, Art. 50), shows an "IA" badge in the header and an "AI-generated answers" note in the footer.
-- `widget/come-funziona.html` explains in plain language how answers are produced, their limits and human oversight (Italian Law 132/2025, Art. 14). Link it from the widget with `infoUrl`. The page describes a deployment with Claude: adapt the organization and the model provider before reusing it.
+- `widget/come-funziona.html` explains in plain language how answers are produced, their limits and human oversight (Italian Law 132/2025, Art. 14). Link it from the widget with `infoUrl`. The page is generic: name the organization and the model provider in use before publishing it.
 - **Comparing a second model** (`SHADOW_OPENAI=true`, off by default): while it is on, the questions of logged-in users that reach the model in service are also sent, with the same masking, the same passages and the last messages of the conversation (the earlier answers as they were sent, since 0.63.1), to the model of the OpenAI-compatible API (`OPENAI_BASE_URL`). Its answers are never shown to the users: they are stored in `data/shadow.jsonl` (answer, times, tokens; same expiry as `answers.jsonl`, removed by deletion on request) and shown next to the answers in service in the restricted area. It is a second recipient of the users' questions: the privacy notice and the agreements with that provider must cover it before it is turned on.
 
 
-## Using Claude in a public administration
+## Using a hosted model in a public administration
 
 - **Direct Anthropic API** (`LLM_PROVIDER=claude`): EEA customers contract with Anthropic Ireland; the Data Processing Addendum (with EU Standard Contractual Clauses) is part of the Commercial Terms; API data is not used for training and is deleted within 30 days (up to 2 years for content flagged for usage-policy violations). Processing can take place outside the EU (no EU data-residency option as of October 2026), and the service is not in the Italian ACN catalogue of qualified cloud services.
 - **Claude on AWS Bedrock** (`LLM_PROVIDER=bedrock`, requires the extra packages of `requirements-bedrock-lock.txt`, installed with `pip install --require-hashes -r requirements-lock.txt -r requirements-bedrock-lock.txt`): with the `eu.` inference profile called from `eu-south-1` (Milan) requests are processed only in EU regions; AWS does not store prompts or completions and does not share them with Anthropic. AWS machine-learning services, Bedrock included, are ACN-qualified (QC2).

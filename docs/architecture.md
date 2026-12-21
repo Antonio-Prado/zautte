@@ -32,9 +32,9 @@ How the pieces fit together, the technology stack and the repository layout.
                               api/rag.py
                          ┌─────────┴──────────┐
                     Hybrid Search        LLM (Ollama / Claude API /
-                  (cosine + BM25,        Claude on AWS Bedrock)
-                 query embedded by       Streaming response
-                      Ollama)
+                  (cosine + BM25,        Claude on AWS Bedrock /
+                 query embedded by       OpenAI-compatible API)
+                      Ollama)            Streaming response
 ```
 
 The API stores no conversations on disk: the last 3 turns of each conversation (at most 5000 conversations, two hours, api/conversations.py) live only in the API's memory, and the widget holds just the conversation id. Single questions are still logged, after personal-data masking, in `data/usage.jsonl` (logged-in users only), `data/gaps.jsonl` and `data/feedback.jsonl`, and the answers given, as they were sent, in `data/answers.jsonl` (logged-in users only), subject to the `RETENTION_*` periods and with an id (`rid`) that lets `scripts/forget.py` delete them on request; `data/stats.json` also keeps the 100 most frequent questions, outside those periods. The API log records only the question id (see [Privacy and Security](privacy-and-security.md)).
@@ -61,7 +61,7 @@ The API stores no conversations on disk: the last 3 turns of each conversation (
 | Embedding         | Ollama (`bge-m3`, 1024 dim, multilingual)            |
 | Vector store      | Custom in-memory store on numpy (no external database) |
 | Keyword search    | rank-bm25 (BM25Okapi)                                |
-| LLM               | Local Ollama (`llama3.1:8b` by default) or Claude via the Anthropic API or AWS Bedrock (`anthropic` SDK; default: Claude Sonnet 4.6) |
+| LLM               | Local Ollama (`llama3.1:8b` by default), Claude via the Anthropic API or AWS Bedrock (`anthropic` SDK; default: Claude Sonnet 4.6), or any service with an OpenAI-compatible API (`api/openai_llm.py`, plain httpx) |
 | Backend           | FastAPI + uvicorn                                    |
 | Configuration     | python-dotenv (`.env`)                               |
 | Rate limiting     | slowapi                                              |

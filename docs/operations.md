@@ -404,6 +404,17 @@ When the model provider refuses to serve at all (API credit exhausted, key not v
 - **To end it**: fix the cause (top up the credit in the provider's console, fix the key); nothing to restart, the mode ends by itself at the next successful answer. A restart also clears it (the state is in memory).
 - Not the same thing as `/var/run/chatbot.maintenance`, the flag that `service chatbot stop` leaves for the watchdog.
 
+### Changing the model provider
+
+The provider is chosen once, at start: `LLM_PROVIDER` in `.env` (`ollama`, `claude`, `bedrock` or `openai`) with the settings of that provider (see [Configuration](configuration.md)), then `service chatbot restart`. Nothing else changes: the search, the known facts, the masking and the logs stay the same, and the rewrite of follow-up questions uses the same provider (`CLAUDE_REWRITE_MODEL`, `BEDROCK_REWRITE_MODEL` or `OPENAI_REWRITE_MODEL`).
+
+- **Try it first on real questions**: with `SHADOW_OPENAI=true` an OpenAI-compatible model answers in the background next to the one in service, and the restricted area compares the two (see [Privacy and Security](privacy-and-security.md)). Once `LLM_PROVIDER=openai`, the comparison stops by itself: the model in service and the one under comparison would be the same.
+- **Check after the restart**: the admin `/health` shows `llm_provider` and `llm_model`; ask one question as a test user and then a follow-up (which goes through the rewrite); each question has its line `Question … | provider=<name>` in `/var/log/chatbot.log`, and the requests for the answers go only to the new provider's host.
+- **What else uses it**: the proposals of the known-facts report (`KNOWN_FACTS_DRAFT_MAX`) are written by the same provider.
+- **Limits of the new provider**: with `openai`, only the answers HTTP 401, 402 and 403 put the chat in maintenance mode (previous section): key not valid, payment required (what some providers answer when the credit or a daily cap runs out), key without permission. A limit answered otherwise, such as 429, is not maintenance: each question gets an error until the limit passes. Check how the provider signals its limits.
+- **Going back**: keep a copy of `.env` and the old provider's key until the new one has run for a while; to go back, put the old `LLM_PROVIDER` line back and restart.
+- **Texts that name the provider**: the privacy notice (recipients, transfers outside the EU, how long the provider keeps the data), `widget/come-funziona.html` and any known fact that says which model writes the answers must be updated at the same time.
+
 ### Vector Store Statistics (admin)
 
 ```sh
@@ -462,7 +473,7 @@ venv/bin/python -m scripts.eval
 | Keyword score        | % of expected keywords present in the answer (full mode only) |
 | Average time         | Milliseconds per question (retrieval only with `--no-llm`, full answer otherwise) |
 
-Results are saved in `data/eval_results.json`. In full mode each question goes through the normal answer path: with `claude` or `bedrock` it is a paid API call, and questions with no or weakly relevant retrieved content are logged in `gaps.jsonl`.
+Results are saved in `data/eval_results.json`. In full mode each question goes through the normal answer path: with `claude`, `bedrock` or `openai` it is a paid API call, and questions with no or weakly relevant retrieved content are logged in `gaps.jsonl`.
 
 **Included test questions (replaceable with site-specific ones):** identity card, change of residence, school transport, access to records, library hours, waste tax, building permit, municipal police, nursery school.
 
@@ -515,6 +526,24 @@ pkg lock -y ollama
 The Ollama log (`/var/log/ollama-<user>.log`) grows with every request. newsyslog cannot rotate it, because the rc.d script starts `daemon(8)` without `-H` and the file would not be reopened; `scripts/rotate_ollama_log.sh` copies and truncates it instead (it appends, so this is safe). Run it daily from `/etc/crontab` as root: `0 4 * * * root /opt/chatbot/scripts/rotate_ollama_log.sh` (rotates above 50 MB, keeps 8 compressed copies; `OLLAMA_LOG_MAX_KB` and `OLLAMA_LOG_COUNT` change that).
 
 Do not use `service ollama restart`: if the old process has not exited yet, `start` finds it, gives up ("process already running") and leaves Ollama down, and with it every answer. Keep a copy of the old package (`/var/cache/pkg/ollama-<version>.pkg`) to go back with `pkg unlock -y ollama && pkg delete -fy ollama && pkg add <file>`. Since 0.31 the rc.d script defaults to `ollama_user=nobody` with models in `/var/lib/ollama/models`. Do not run Ollama as root: a flaw in its model download (CVE-2026-103663, versions 0.34.2 to 0.35.0) allows writing a library that is loaded after a restart, which as root means a full takeover. Create a dedicated account (`pw useradd ollama -d /var/db/ollama -s /usr/sbin/nologin`), copy the models to `/var/db/ollama/.ollama/models`, `chown -R ollama:ollama /var/db/ollama`, set `ollama_user="ollama"` in `/etc/rc.conf`, then stop, wait for the old process to exit and start (never `restart`), and run `embed_check compare` as above.
+
+### Updating the Python packages
+
+The server installs the packages pinned, with their hashes, in `requirements-lock.txt` (Dependabot proposes the updates as pull requests). After merging, on the server, as root:
+
+```sh
+cd /opt/chatbot
+venv/bin/pip install --dry-run --require-hashes -r requirements-lock.txt --report /tmp/pipreport.json   # which packages change, wheel or source
+cp -Rp venv deploy_backups/$(date +%Y%m%d)_venv                     # to go back: stop, put the copy back, start
+umask 022
+lockf -t 3600 /var/db/zautte-sync/sync.lock venv/bin/pip install --require-hashes -r requirements-lock.txt
+su -m zautte -c "venv/bin/python -I -c 'import httpx, pypdf; httpx.Timeout; pypdf.PdfReader'"   # as the service account, before the restart
+service chatbot restart
+```
+
+- **umask 022**: the virtual environment belongs to root and is read by the service account and by the sync account. Installed with a stricter umask (077), the new packages are readable only by root: for the service account a package becomes an empty folder, and the API stops at start with errors such as `module 'httpx' has no attribute 'Timeout'`. The import as the service account catches it before the restart, as long as it also touches a name inside each package (`httpx.Timeout`): an unreadable package still imports, empty; to repair, `chmod -R go+rX venv/lib/python3.11/site-packages` or put the copy back.
+- **Sync lock**: the cron wrappers of the sync jobs (`news_sync.sh` included) take the same lock and skip their run while it is held, so none of them starts with half the packages installed.
+- Packages that come as source (`.tar.gz` in the report) are compiled on the server: check before installing that it has what they need to build.
 
 ### Vector store integrity
 

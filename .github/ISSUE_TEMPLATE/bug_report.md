@@ -22,7 +22,7 @@ labels: bug
 
 - OS: 
 - Python version: 
-- LLM provider (`ollama` / `claude`): 
+- LLM provider (`ollama` / `claude` / `bedrock` / `openai`): 
 - Ollama version (if applicable): 
 
 ## Relevant logs
