@@ -74,7 +74,7 @@ OLLAMA_BASE_URL=http://localhost:11434
 OLLAMA_MODEL=llama3.1:8b
 OLLAMA_EMBED_MODEL=bge-m3
 
-# Claude API (see "Using Claude in a public administration" below)
+# Claude API (see "Using a hosted model in a public administration" in docs/privacy-and-security.md)
 ANTHROPIC_API_KEY=
 CLAUDE_MODEL=claude-sonnet-4-6
 # Reasoning effort (low|medium|high) for adaptive-reasoning models

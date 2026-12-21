@@ -46,7 +46,7 @@ It is built to run on a single FreeBSD server with no database and no containers
 <td width="50%">🔄 <b>Self-updating index</b><br>News are indexed every 15 minutes; weekly incremental and monthly full crawl (the 15-minute news job is scheduled separately, see Operations); only new or changed chunks are re-embedded; nightly backups and a watchdog.</td>
 </tr>
 <tr>
-<td width="50%">🧠 <b>Your choice of LLM</b><br>Claude through the Anthropic API or AWS Bedrock (EU, Milan region), or a fully local model with Ollama.</td>
+<td width="50%">🧠 <b>Your choice of LLM</b><br>Claude through the Anthropic API or AWS Bedrock (EU, Milan region), any service with an OpenAI-compatible API, or a fully local model with Ollama.</td>
 <td width="50%">📊 <b>Restricted admin area</b><br>Service status, indexed content, activity, feedback, users, token costs and crawl history, on an address of your choice (<code>ADMIN_PATH</code>) behind a key, with a lockout after repeated wrong keys.</td>
 </tr>
 </table>
@@ -162,7 +162,7 @@ Then add the widget to your site's pages:
 
 ## Built with
 
-Python 3.11 · FastAPI and uvicorn · Ollama (`bge-m3` embeddings) · numpy · rank-bm25 · httpx, BeautifulSoup and lxml · pypdf · a hosted LLM (Anthropic API, AWS Bedrock) or a local one with Ollama · vanilla JavaScript · FreeBSD rc.d, cron and newsyslog.
+Python 3.11 · FastAPI and uvicorn · Ollama (`bge-m3` embeddings) · numpy · rank-bm25 · httpx, BeautifulSoup and lxml · pypdf · a hosted LLM (Anthropic API, AWS Bedrock or any OpenAI-compatible API) or a local one with Ollama · vanilla JavaScript · FreeBSD rc.d, cron and newsyslog.
 
 ## Contributing and security
 
