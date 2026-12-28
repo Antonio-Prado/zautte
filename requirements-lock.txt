@@ -701,9 +701,9 @@ jsonpatch==1.48 \
 jsonpointer==3.12 \
     --hash=sha256:7a3dcc11b64053eaa9c549e85e413f8d40a075215f793a331bed9182a14251ae \
     --hash=sha256:89f391335ee2719ae72149e1bf30a4d4c7c5d92f15a3f53faa8d20cc7c6c7f19
-langchain-core==1.7.3 \
-    --hash=sha256:460c214bf31495d7b7e0a879e408dbfda677fd53fd879da786c1b966a4f6bff6 \
-    --hash=sha256:77f70b81e238c981bfd8405840b03fdf143735ac93c0729c2bdb39d6f0648024
+langchain-core==1.9.6 \
+    --hash=sha256:d9ea6c5c1740cebb045b0f9d7bf05108d751ffcc97864ace27de62507048d275 \
+    --hash=sha256:da9ae579615a3b4fc03f98d8df7be08d5889efad06a08eb9fc96ab2020fb62ec
 langchain-protocol==0.0.21 \
     --hash=sha256:04b3e80852233a8db39b39d3ad2438d892531dc0ecd41459e857a139ee0e601c \
     --hash=sha256:7f42f9eae7c08bb9d74850057da50b5483970a3df91b7a8a5aadec6a3dfa4d12
