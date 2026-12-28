@@ -176,18 +176,56 @@ _GOOD_CHARS = re.compile(r"[\w\s.,;:'’\"«»()\-–/%€&+*=§°º]", re.UNICO
 _LETTERS = re.compile(r"[^\W\d_]", re.UNICODE)
 
 
-def legible(text: str) -> bool:
-    """Whether the text a reader gave is text at all: at least twenty letters, letters at least a
-    third of the characters, and no more than a fifth of odd characters. A scan gives nothing; a PDF
-    whose fonts have no Unicode map (PDF24 with an old Ghostscript) gives control codes, digits and
-    punctuation in place of the letters. Judged on the raw text, before the control codes are removed."""
-    stripped = text.strip()
-    letters = len(_LETTERS.findall(stripped))
+# What is left out before a text is judged a second time: the marks of the pages, written by this
+# module, and the dots, lines and dashes a form leaves to write on.
+_PAGE_MARK = re.compile(r"\[Pagina \d+\]")
+_FILL_IN = re.compile(r"…+|[._\-–—=*·]{3,}")
+_WORD = re.compile(r"[^\W\d_]{3,}", re.UNICODE)
+_VOWEL = re.compile(r"[aeiouyàèéìíòóùú]", re.IGNORECASE)
+# A word («dell'art.») or a number («1.250,00», «31/12/2026», «7%») as people
+# write them, with the punctuation around it: not «!!4!», «8,-1» or «/0/1/2».
+_WELL_FORMED = re.compile(r"[(\"'«“‘]*(?:[^\W\d_]+(?:['’./\-–][^\W\d_]*)*|[+\-–€]?\d+(?:[.,:/\-–]\d+)*)"
+                          r"[)\"'»”’.,;:!?%€°ªº]*", re.UNICODE)
+_WELL_FORMED_MAX = 40     # longer strings are not words: a digest, a key
+
+
+def _mostly_letters(text: str) -> bool:
+    """At least twenty letters, letters at least a third of the characters, and no more than a fifth
+    of odd characters."""
+    letters = len(_LETTERS.findall(text))
     if letters < 20:
         return False
-    chars = [c for c in stripped if not c.isspace()]
+    chars = [c for c in text if not c.isspace()]
     bad = sum(1 for c in chars if not _GOOD_CHARS.match(c))
     return letters >= 0.35 * len(chars) and bad <= 0.2 * len(chars)
+
+
+def _table_of_figures(text: str) -> bool:
+    """A table: few letters, because it is made of numbers, but real words among them (at least ten,
+    five of them different), half of what stands between two spaces a word or a number as people
+    write them, and no more than a fifth of odd characters."""
+    words = [w.lower() for w in _WORD.findall(text) if _VOWEL.search(w)]
+    if len(words) < 10 or len(set(words)) < 5:
+        return False
+    chars = [c for c in text if not c.isspace()]
+    if sum(1 for c in chars if not _GOOD_CHARS.match(c)) > 0.2 * len(chars):
+        return False
+    tokens = text.split()
+    good = sum(1 for t in tokens if len(t) <= _WELL_FORMED_MAX and _WELL_FORMED.fullmatch(t))
+    return good >= 0.5 * len(tokens)
+
+
+def legible(text: str) -> bool:
+    """Whether the text a reader gave is text at all. A scan gives nothing; a PDF whose fonts have no
+    Unicode map (PDF24 with an old Ghostscript) gives control codes, digits and punctuation in place
+    of the letters. A page of prose is mostly letters; a form is, once the dots to write on are left
+    out; a table of figures is not, and is told from that garbage by its words and numbers, written
+    as people write them. Judged on the raw text, before the control codes are removed."""
+    stripped = text.strip()
+    if _mostly_letters(stripped):
+        return True
+    bare = _FILL_IN.sub(" ", _PAGE_MARK.sub(" ", stripped))
+    return _mostly_letters(bare) or _table_of_figures(bare)
 
 
 def ocr_available() -> bool:
