@@ -218,7 +218,7 @@ def run_weekly(tmp):
     try:
         programs.append(pwd.getpwnam("ollama").pw_dir)
     except KeyError:
-        pass
+        pass   # no «ollama» account on this machine: there is no home folder to save
     out = tmp / f"{s}-programmi.tar.zst"
     make_tar(out, [p for p in programs if os.path.exists(p)])
     return total + upload("weekly", out)

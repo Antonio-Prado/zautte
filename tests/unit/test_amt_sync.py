@@ -282,7 +282,7 @@ def test_a_big_table_is_read_in_full_a_few_rows_per_run(monkeypatch):
     monkeypatch.setattr(m, "load_state", lambda: state)
     monkeypatch.setattr(m, "save_state", lambda s: None)
     monkeypatch.setattr(ix, "_index_documents", lambda built, *a, **kw: (indexed.extend(b["url"] for b in built), len(built)))
-    monkeypatch.setattr(vs, "get_indexed_sources", lambda: set())
+    monkeypatch.setattr(vs, "get_indexed_sources", set)
     monkeypatch.setattr(vs, "remove_sources", lambda *a, **kw: None)
     config = {"portal": PORTAL, "page_id": 36046, "max_table_details": 2, "max_documents": 2,
               "sections": [{"voceamt": 544, "name": "Atti"}]}

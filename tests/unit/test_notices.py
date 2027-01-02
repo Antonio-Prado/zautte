@@ -3,6 +3,7 @@ maintenance, daily limit, busy, error) are recorded in data/notices.jsonl and sh
 of the messages of the restricted area. The text of a refused question is never kept."""
 import asyncio
 import json
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,7 @@ def data(tmp_path, monkeypatch):
     monkeypatch.setattr(pii, "PII_BLOCK", True)
     monkeypatch.setattr(pii, "PII_REDACTION", True)
     notices._last.clear()
-    notices._count.clear()
+    notices._by_day.clear()
     return tmp_path
 
 
@@ -109,6 +110,17 @@ def test_a_client_that_retries_does_not_fill_the_file(data):
     for q in ("seconda domanda", "terza domanda", "terza domanda"):
         notices.record("u1", "dddddddddddd", "daily_limit", q, 10, path=data / "notices.jsonl")
     assert [r["q"] for r in _rows(data) if r["kind"] == "daily_limit"] == ["seconda domanda", "terza domanda"]
+
+
+def test_the_daily_maximum_per_user_starts_again_the_next_day(data, monkeypatch):
+    monkeypatch.setattr(notices, "_MAX_PER_USER_PER_DAY", 2)
+    day = datetime(2027, 1, 2, 23, 59)
+    monkeypatch.setattr(notices, "now_local", lambda: day)
+    assert [notices._allowed("u1", "busy", q) for q in ("a", "b", "c")] == [True, True, False]
+    assert notices._allowed("u2", "busy", "a")              # the count is per user
+    monkeypatch.setattr(notices, "now_local", lambda: day + timedelta(days=1))
+    assert notices._allowed("u1", "busy", "d")
+    assert list(notices._by_day) == ["2027-01-03"]          # the day before is forgotten
 
 
 def test_a_notice_joins_the_question_it_stopped_and_the_others_are_merged_by_time(data):
