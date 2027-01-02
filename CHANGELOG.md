@@ -9,6 +9,18 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 
 ## [Unreleased]
 
+### Security
+- `requirements-lock.txt`: orjson is no longer installed. Its latest version, 3.13.0, has four known
+  vulnerabilities and no fixed release (CVE-2026-111182, CVE-2026-111186, CVE-2026-111189, CVE-2026-120506).
+  It came with langsmith, a dependency of langchain-core: langsmith 0.16.12 (was 0.14.17) uses meteorjson, the
+  fork of orjson maintained by Trail of Bits until 31 May 2027. langchain-core 1.9.6 (was 1.7.3) and
+  langchain-protocol 0.0.22 (was 0.0.21). Zautte calls neither JSON library directly. meteorjson 3.13.0 has three
+  advisories of its own, of medium severity, not fixed in a release yet.
+
+### Changed
+- `scripts/setup_freebsd.sh` stops with a message when Rust is older than 1.95, which meteorjson needs to be
+  built: the older orjson it used to fall back to is no longer a dependency.
+
 ### Documentation
 - The OpenAI-compatible provider (`LLM_PROVIDER=openai`) is named next to Claude and Ollama in the README, the
   architecture, the pipeline of an answer, the installation, the security policy and the bug report template; the

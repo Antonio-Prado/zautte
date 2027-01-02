@@ -45,25 +45,12 @@ python3.11 -m venv venv
 # The pip that comes with the venv: an unpinned `pip install --upgrade pip` would fetch the very tool
 # that checks the hashes from an unchecked source
 
-# orjson 3.11.9 and later require Rust 1.95 (on FreeBSD it is built from source): with an older
-# Rust, install from a copy of the lock where orjson is pinned to 3.11.8 with the hash of its source
-# archive (a constraint would contradict the version pinned in the lock, and pip refuses both)
+# meteorjson (the JSON library of langsmith) is built from source on FreeBSD and requires Rust 1.95
 if rustc --version 2>/dev/null | awk '{split($2, v, "."); exit !(v[1] == 1 && v[2] < 95)}'; then
-    LOCK_OLD_RUST="$(mktemp)"
-    awk '
-        /^orjson==/ {
-            print "orjson==3.11.8 \\"
-            print "    --hash=sha256:96163d9cdc5a202703e9ad1b9ae757d5f0ca62f4fa0cc93d1f27b0e180cc404e"
-            skip = 1; next
-        }
-        skip && /^[[:space:]]+--hash=/ { next }
-        { skip = 0; print }
-    ' requirements-lock.txt > "$LOCK_OLD_RUST"
-    pip install --require-hashes -r "$LOCK_OLD_RUST"
-    rm -f "$LOCK_OLD_RUST"
-else
-    pip install --require-hashes -r requirements-lock.txt
+    echo "ERROR: $(rustc --version) is too old, Rust 1.95 or newer is required: pkg upgrade rust" >&2
+    exit 1
 fi
+pip install --require-hashes -r requirements-lock.txt
 
 echo "[4/5] Creating data directories..."
 mkdir -p data/vectorstore data/documents data/crawl_cache data/inbox
