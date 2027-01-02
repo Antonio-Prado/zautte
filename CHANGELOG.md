@@ -21,6 +21,20 @@ facts, texts, logos, see [Configuration](docs/configuration.md)) are not release
 - `scripts/setup_freebsd.sh` stops with a message when Rust is older than 1.95, which meteorjson needs to be
   built: the older orjson it used to fall back to is no longer a dependency.
 
+## [0.68.1] - 2026-12-28
+
+### Fixed
+- Tables of figures and forms are no longer taken for PDFs without text (`legible()` in
+  `indexer/pdf_extractor.py`). The check wanted letters to be a third of the characters and odd characters no
+  more than a fifth: a table of amounts or a list of file numbers has fewer letters, and a form has more dots to
+  write on than words. Their text was replaced by the OCR of the page, less exact, and the weekly report asked the
+  offices to publish again files that were already searchable. Now the dots, lines and dashes to write on are left
+  out before counting, and a text with few letters is legible when it has at least ten words, five of them
+  different, and half of what stands between two spaces is a word or a number as people write them («1.250,00»,
+  «31/12/2026»), not what a font without a Unicode map gives («/0/1/2», «8,-1»). What was legible stays so.
+  Measured on 1,532 entries of a list of PDFs without text made by an installation: 79 are now read as they are
+  (forms, tables and lists), and none of the texts made of control codes or glyph numbers is accepted.
+
 ### Documentation
 - The OpenAI-compatible provider (`LLM_PROVIDER=openai`) is named next to Claude and Ollama in the README, the
   architecture, the pipeline of an answer, the installation, the security policy and the bug report template; the
