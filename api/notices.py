@@ -54,8 +54,8 @@ _REPEAT_SECONDS = 30
 _MAX_PER_USER_PER_DAY = 100
 _lock = threading.Lock()
 _last: dict[tuple[str, str, int], float] = {}
-_count: dict[str, int] = {}
-_count_day = ""
+# Lines of the current day only: {ISO day: {uid: lines}}
+_by_day: dict[str, dict[str, int]] = {}
 
 
 def daily_limit_text(limit: int) -> str:
@@ -76,22 +76,22 @@ def text(kind: str, limit: int = 0) -> str:
 
 
 def _allowed(uid: str, kind: str, question: str) -> bool:
-    global _count_day
     now = time.monotonic()
     day = now_local().date().isoformat()
     with _lock:
-        if day != _count_day:
-            _count_day = day
-            _count.clear()
+        counts = _by_day.get(day)
+        if counts is None:
+            _by_day.clear()
+            counts = _by_day[day] = {}
         key = (uid, kind, 0 if kind == "blocked" else hash(question))   # in memory only
         if now - _last.get(key, -_REPEAT_SECONDS) < _REPEAT_SECONDS:
             return False
-        if _count.get(uid, 0) >= _MAX_PER_USER_PER_DAY:
+        if counts.get(uid, 0) >= _MAX_PER_USER_PER_DAY:
             return False
         if len(_last) > 10000:
             _last.clear()
         _last[key] = now
-        _count[uid] = _count.get(uid, 0) + 1
+        counts[uid] = counts.get(uid, 0) + 1
         return True
 
 
