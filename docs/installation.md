@@ -11,9 +11,8 @@ Installing Zautte on FreeBSD, from the prerequisites to the first indexing.
 - Build tools: PyPI has no binary wheels for FreeBSD, so `pip` compiles numpy, lxml,
   pydantic-core, jiter and the other native packages. Install `rust`, `ninja`, `pkgconf`,
   `libxml2` and `libxslt` first (`setup_freebsd.sh` does it). Without a system `ninja`, pip
-  builds ninja and CMake from source to compile numpy, which takes a long time. `orjson`
-  3.11.9 and later need Rust 1.95 or newer: with an older Rust, install with the constraint
-  `orjson<=3.11.8`.
+  builds ninja and CMake from source to compile numpy, which takes a long time. `meteorjson`
+  needs Rust 1.95 or newer (`pkg upgrade rust`).
 - [Ollama](https://ollama.com) installed and running (`ollama serve`): it computes the embeddings even when the answers come from a hosted model
 - Optional, for the OCR of scanned PDFs and of PDFs whose fonts have no Unicode map: `pkg install tesseract poppler-utils` (tesseract pulls its language data, about 1 GB); without them those files are indexed without text (`PDF_OCR`, see [Configuration](configuration.md))
 - Ollama models downloaded:
@@ -34,7 +33,7 @@ cd /opt/chatbot
 sh scripts/setup_freebsd.sh
 ```
 
-The script installs the system packages (`python311`, git, curl, wget and the build tools above), creates the virtualenv, installs `requirements-lock.txt` (with `orjson<=3.11.8` when Rust is older than 1.95); `cryptography` (encrypted PDFs) has no FreeBSD wheel and is built from source with Rust and the OpenSSL headers of the base system, which takes a few minutes, creates the `data/` directories and, if Ollama is already installed, pulls `bge-m3` and `llama3.1:8b`. Ollama itself must be installed separately.
+The script installs the system packages (`python311`, git, curl, wget and the build tools above), creates the virtualenv, installs `requirements-lock.txt` (it stops when Rust is older than 1.95); `cryptography` (encrypted PDFs) has no FreeBSD wheel and is built from source with Rust and the OpenSSL headers of the base system, which takes a few minutes, creates the `data/` directories and, if Ollama is already installed, pulls `bge-m3` and `llama3.1:8b`. Ollama itself must be installed separately.
 
 ## Manual Setup
 
